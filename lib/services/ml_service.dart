@@ -1,242 +1,175 @@
+import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:image/image.dart' as img;
 import 'package:onnxruntime/onnxruntime.dart';
-import '../utils/disease_data.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
-// YOLOv8m was trained at 640×640
-const int _kInputSize = 640;
-const String _kModelAsset = 'assets/models/decafia_best.onnx';
-const Duration _kTimeout = Duration(seconds: 15);
-const double _kConfThreshold = 0.50;
-
-// YOLOv8 ONNX output: [1, 8, 8400]
-//   channels 0-3 → bbox (cx, cy, w, h) normalised
-//   channels 4-7 → class scores: Roya, Coco, Sano, Minador
-const List<String> _kYoloClasses = ['roya', 'coco', 'sano', 'minador'];
-
-// ── Isolate-safe preprocessing ────────────────────────────────────────────────
-// YOLOv8 expects pixel values in [0, 1] — divide by 255 only, no mean/std.
-
-Float32List _preprocessBytes(Uint8List rawBytes) {
-  img.Image? image = img.decodeImage(rawBytes);
-  if (image == null) throw Exception('Cannot decode image');
-
-  image = img.copyResize(image,
-      width: _kInputSize,
-      height: _kInputSize,
-      interpolation: img.Interpolation.linear);
-
-  // CHW layout [C, H, W] — required by YOLOv8 ONNX
-  final buffer = Float32List(3 * _kInputSize * _kInputSize);
-  for (int y = 0; y < _kInputSize; y++) {
-    for (int x = 0; x < _kInputSize; x++) {
-      final pixel = image.getPixel(x, y);
-      final r = pixel.r / 255.0;
-      final g = pixel.g / 255.0;
-      final b = pixel.b / 255.0;
-      buffer[0 * _kInputSize * _kInputSize + y * _kInputSize + x] = r;
-      buffer[1 * _kInputSize * _kInputSize + y * _kInputSize + x] = g;
-      buffer[2 * _kInputSize * _kInputSize + y * _kInputSize + x] = b;
-    }
-  }
-  return buffer;
-}
-
-// ── Inference result type ────────────────────────────────────────────────────
+import '../ml/detection.dart';
+import '../ml/model_info.dart';
+import '../ml/postprocess.dart';
+import '../ml/preprocess.dart';
+import '../utils/log.dart';
 
 enum MlFailureMode { timeout, inferenceError, modelMissing }
 
 sealed class MlResult {}
 
-/// Real model output: at least one class scored ≥ [_kConfThreshold].
-/// [scores] is sorted descending by value; keys are [_kYoloClasses] labels.
-class MlDetections extends MlResult {
-  final Map<String, double> scores;
-  MlDetections(this.scores);
+/// The model ran. `result.detections` may be empty ("Sin detecciones").
+class MlSuccess extends MlResult {
+  MlSuccess(this.result);
+  final DetectionResult result;
 }
 
-/// Model ran but no class scored ≥ [_kConfThreshold].
-/// No numeric confidence is fabricated; the UI must show a neutral message.
-class MlNoDetection extends MlResult {}
-
-/// Model failed before or during inference.
-/// No numeric values are fabricated; [mode] identifies the failure category.
-class MlModelUnavailable extends MlResult {
+/// The model could not produce a result. No numbers are fabricated.
+class MlFailure extends MlResult {
+  MlFailure(this.mode, this.reason);
   final MlFailureMode mode;
   final String reason;
-  MlModelUnavailable(this.mode, this.reason);
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-
+/// Runs `decafia_grouped_v1` on-device with ONNX Runtime.
+///
+/// All image maths lives in pure functions (`lib/ml/`) so it can be unit
+/// tested against Ultralytics fixtures; this class only handles I/O, the
+/// session lifecycle, isolates and timeouts.
 class MlService {
   MlService._();
   static final MlService instance = MlService._();
 
+  /// Provisional. Raise or lower after measuring on a low/mid-range phone.
+  static const Duration timeout = Duration(seconds: 30);
+
   OrtSession? _session;
-  bool _initialized = false;
-  bool _modelMissing = false;
+  OrtSessionOptions? _options;
   Future<void>? _initFuture;
-  int _lastLesionCount = 1;
+  MlFailure? _initFailure;
 
-  int get lastLesionCount => _lastLesionCount;
+  bool get isModelLoaded => _session != null;
 
-  Future<void> _doInit() async {
+  Future<void> init() => _initFuture ??= _init();
+
+  Future<void> _init() async {
+    final sw = Stopwatch()..start();
     try {
-      print('ML: initializing OrtEnv');
+      final file = await _ensureModelFile();
       OrtEnv.instance.init();
-
-      print('ML: loading model asset ($_kModelAsset)');
-      final bytes =
-          (await rootBundle.load(_kModelAsset)).buffer.asUint8List();
-      print('ML: model bytes loaded (${bytes.lengthInBytes} bytes)');
-
-      final opts = OrtSessionOptions();
-      _session = OrtSession.fromBuffer(bytes, opts);
-      print('ML: OrtSession created successfully');
+      final threads = math.max(1, math.min(4, Platform.numberOfProcessors));
+      _options = OrtSessionOptions()
+        ..setIntraOpNumThreads(threads)
+        ..setInterOpNumThreads(1)
+        ..setSessionGraphOptimizationLevel(GraphOptimizationLevel.ortEnableAll);
+      _session = OrtSession.fromFile(file, _options!);
+      appLog('ML', 'session ready in ${sw.elapsedMilliseconds} ms '
+          '(threads=$threads, inputs=${_session!.inputNames}, outputs=${_session!.outputNames})');
+    } on _ModelMissing catch (e) {
+      _initFailure = MlFailure(MlFailureMode.modelMissing, e.message);
+      appLog('ML', 'model missing: ${e.message}');
     } catch (e) {
-      print('ML: init failed — $e');
-      _modelMissing = true;
-    } finally {
-      _initialized = true;
+      _initFailure = MlFailure(MlFailureMode.inferenceError, 'Session init failed: $e');
+      appLog('ML', 'init failed: $e');
     }
   }
 
-  Future<void> init() {
-    _initFuture ??= _doInit();
-    return _initFuture!;
-  }
-
-  // ── Public entry point ────────────────────────────────────────────────────
-
-  /// Returns an [MlResult] sorted descending by score.
-  /// Always resolves within [_kTimeout]; falls back to [_mockResult] on error.
-  Future<MlResult> classify(String imagePath) async {
-    print('ML: starting analysis');
-    print('ML: model loaded = $isModelLoaded');
-
-    final imageFile = File(imagePath);
-    print('ML: image size = ${imageFile.lengthSync()} bytes');
-
+  /// ONNX Runtime needs a file path; assets live inside the APK. The model is
+  /// copied once to app-support storage and reused while its size matches.
+  Future<File> _ensureModelFile() async {
+    final dir = await getApplicationSupportDirectory();
+    final file = File(p.join(dir.path, 'models', ModelInfo.fileName));
+    if (await file.exists() && await file.length() == ModelInfo.sizeBytes) {
+      return file;
+    }
+    final ByteData data;
     try {
-      final result = await _runClassify(imagePath).timeout(
-        _kTimeout,
-        onTimeout: () {
-          print('ML: TIMEOUT after ${_kTimeout.inSeconds}s');
-          return MlModelUnavailable(MlFailureMode.timeout,
-              'Inference timed out after ${_kTimeout.inSeconds}s');
-        },
-      );
-      print('ML: inference complete, result = $result');
-      return result;
+      data = await rootBundle.load(ModelInfo.asset);
     } catch (e) {
-      print('ML: classify error — $e');
-      return MlModelUnavailable(MlFailureMode.inferenceError, e.toString());
+      throw _ModelMissing('${ModelInfo.asset} is not bundled in this build');
     }
+    if (data.lengthInBytes != ModelInfo.sizeBytes) {
+      throw _ModelMissing('${ModelInfo.asset} has ${data.lengthInBytes} bytes, '
+          'expected ${ModelInfo.sizeBytes} (wrong model file)');
+    }
+    await file.parent.create(recursive: true);
+    final tmp = File('${file.path}.tmp');
+    await tmp.writeAsBytes(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+        flush: true);
+    await tmp.rename(file.path);
+    return file;
   }
 
-  Future<MlResult> _runClassify(String imagePath) async {
+  /// Analyses one photo. Always resolves; failures come back as [MlFailure].
+  Future<MlResult> analyze(String imagePath) async {
     await init();
-
-    if (_modelMissing || _session == null) {
-      print('ML: model not available — $_kModelAsset not loaded');
-      return MlModelUnavailable(
-          MlFailureMode.modelMissing, '$_kModelAsset not loaded');
+    final session = _session;
+    if (session == null) {
+      return _initFailure ??
+          MlFailure(MlFailureMode.modelMissing, 'Model not loaded');
     }
-
-    // Preprocess in background isolate
-    final rawBytes = await File(imagePath).readAsBytes();
-    final input = await compute(_preprocessBytes, rawBytes);
-
-    final inputTensor = OrtValueTensor.createTensorWithDataList(
-        input, [1, 3, _kInputSize, _kInputSize]);
-    final runOptions = OrtRunOptions();
-
-    print('ML: running ONNX inference (input ${_kInputSize}×${_kInputSize})');
-    // YOLOv8 ONNX input node is named 'images'
-    final outputs =
-        await _session!.runAsync(runOptions, {'images': inputTensor});
-
-    inputTensor.release();
-    runOptions.release();
-
-    if (outputs == null || outputs.isEmpty || outputs[0] == null) {
-      throw Exception('Empty output from ONNX session');
+    try {
+      return await _run(session, imagePath).timeout(timeout);
+    } on TimeoutException {
+      appLog('ML', 'timeout after ${timeout.inSeconds} s');
+      return MlFailure(MlFailureMode.timeout,
+          'Analysis did not finish within ${timeout.inSeconds} s');
+    } catch (e) {
+      appLog('ML', 'analysis failed: $e');
+      return MlFailure(MlFailureMode.inferenceError, '$e');
     }
-
-    // ── Parse YOLOv8 output: shape [1, 8, 8400] ──────────────────────────
-    // onnxruntime returns this as List<List<List<double>>>
-    // [batch=1][channel=8][detection=8400]
-    final rawOutput = outputs[0]!.value as List<List<List<double>>>;
-    final result = _parseYoloOutput(rawOutput);
-
-    for (final o in outputs) {
-      o?.release();
-    }
-
-    return result;
   }
 
-  // ── YOLOv8 output parser ──────────────────────────────────────────────────
+  Future<MlResult> _run(OrtSession session, String imagePath) async {
+    final bytes = await File(imagePath).readAsBytes();
+    final preWatch = Stopwatch()..start();
+    DecodedImage decoded;
+    try {
+      decoded = await decodeWithEngine(bytes);
+    } catch (e) {
+      appLog('ML', 'engine decode failed ($e); using the pure-Dart decoder');
+      decoded = await compute(decodeWithImagePackage, bytes);
+    }
+    final pre = await compute(tensorFromDecoded, decoded);
+    final preprocessMs = preWatch.elapsedMilliseconds;
 
-  MlResult _parseYoloOutput(List<List<List<double>>> rawOutput) {
-    // rawOutput[0] → shape [8][8400]
-    // channels 0-3: bbox (cx, cy, w, h)
-    // channels 4-7: class scores for [Roya, Coco, Sano, Minador]
-    final channels = rawOutput[0]; // [8][8400]
-    const numDetections = 8400;
-    const numClasses = 4;
+    final input = OrtValueTensor.createTensorWithDataList(
+        pre.tensor, const [1, 3, ModelInfo.inputSize, ModelInfo.inputSize]);
+    final runOptions = OrtRunOptions();
+    List<OrtValue?> outputs = const [];
+    try {
+      final inferWatch = Stopwatch()..start();
+      outputs = await session.runAsync(
+              runOptions, {ModelInfo.inputName: input}) ??
+          const [];
+      final inferenceMs = inferWatch.elapsedMilliseconds;
+      final output = outputs.isEmpty ? null : outputs.first;
+      if (output == null) throw StateError('Empty output from ONNX session');
 
-    // Track the highest score seen per class across all 8400 anchors
-    final bestScore = List<double>.filled(numClasses, 0.0);
-
-    for (int i = 0; i < numDetections; i++) {
-      for (int c = 0; c < numClasses; c++) {
-        final score = channels[4 + c][i];
-        if (score > bestScore[c]) bestScore[c] = score;
+      final flat = flattenNested(output.value);
+      final detections = parseDetections(flat.data, flat.shape, pre.letterbox);
+      appLog('ML', 'image ${pre.letterbox.srcWidth}x${pre.letterbox.srcHeight} '
+          'preprocess=${preprocessMs}ms inference=${inferenceMs}ms '
+          'output=${flat.shape} detections=${detections.length}');
+      return MlSuccess(DetectionResult(
+        detections: detections,
+        imageWidth: pre.letterbox.srcWidth,
+        imageHeight: pre.letterbox.srcHeight,
+        preprocessMs: preprocessMs,
+        inferenceMs: inferenceMs,
+      ));
+    } finally {
+      input.release();
+      runOptions.release();
+      for (final o in outputs) {
+        o?.release();
       }
     }
-
-    print('ML: best scores per class — '
-        'roya=${bestScore[0].toStringAsFixed(3)} '
-        'coco=${bestScore[1].toStringAsFixed(3)} '
-        'sano=${bestScore[2].toStringAsFixed(3)} '
-        'minador=${bestScore[3].toStringAsFixed(3)}');
-
-    // Check whether any class exceeded the confidence threshold
-    final anyDetected = bestScore.any((s) => s >= _kConfThreshold);
-
-    if (!anyDetected) {
-      print('ML: no detection above threshold (${_kConfThreshold})');
-      _lastLesionCount = 0;
-      return MlNoDetection();
-    }
-
-    // Find top class index (highest bestScore)
-    int topClassIdx = 0;
-    for (int c = 1; c < numClasses; c++) {
-      if (bestScore[c] > bestScore[topClassIdx]) topClassIdx = c;
-    }
-
-    // Count anchor proposals above threshold for the top class
-    int lesionCount = 0;
-    for (int i = 0; i < numDetections; i++) {
-      if (channels[4 + topClassIdx][i] >= _kConfThreshold) lesionCount++;
-    }
-    _lastLesionCount = lesionCount > 0 ? lesionCount : 1;
-    print('ML: lesion count for top class (${_kYoloClasses[topClassIdx]}) = $_lastLesionCount');
-
-    // Build result map and sort descending by score
-    final result = <String, double>{};
-    for (int c = 0; c < numClasses; c++) {
-      result[_kYoloClasses[c]] = bestScore[c];
-    }
-    return MlDetections(Map.fromEntries(
-        result.entries.toList()..sort((a, b) => b.value.compareTo(a.value))));
   }
+}
 
-  bool get isModelLoaded => _initialized && !_modelMissing && _session != null;
+class _ModelMissing implements Exception {
+  _ModelMissing(this.message);
+  final String message;
 }

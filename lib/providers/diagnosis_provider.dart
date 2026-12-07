@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../ml/detection.dart';
 import '../models/diagnosis.dart';
 import '../services/database_service.dart';
 import '../services/ml_service.dart';
@@ -8,21 +9,30 @@ enum AnalysisState { idle, analyzing, done, error }
 class DiagnosisProvider extends ChangeNotifier {
   List<Diagnosis> _history = [];
   AnalysisState _state = AnalysisState.idle;
-  Map<String, double> _lastProbabilities = {};
+  DetectionResult? _lastResult;
   bool _noDetection = false;
   MlFailureMode? _failureMode;
-  int _lastLesionCount = 1;
   String? _errorMessage;
   bool _isLoading = false;
   int _legacyFallbackCount = 0;
 
   List<Diagnosis> get history => List.unmodifiable(_history);
   AnalysisState get state => _state;
+  /// Full result of the last live analysis (boxes, timings, model id).
+  DetectionResult? get lastResult => _lastResult;
+
+  /// Highest model confidence per detected class, highest first.
   Map<String, double> get lastProbabilities =>
-      Map.unmodifiable(_lastProbabilities);
+      Map.unmodifiable(_lastResult?.maxConfByClass ?? const {});
   bool get noDetection => _noDetection;
   MlFailureMode? get failureMode => _failureMode;
-  int get lastLesionCount => _lastLesionCount;
+
+  /// Detections of the top class after NMS (0 when nothing was detected).
+  int get lastLesionCount {
+    final top = _lastResult?.top;
+    if (top == null) return 0;
+    return _lastResult!.countsByClass[top.classKey] ?? 0;
+  }
   String? get errorMessage => _errorMessage;
   bool get isLoading => _isLoading;
   int get legacyFallbackCount => _legacyFallbackCount;
@@ -52,31 +62,25 @@ class DiagnosisProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final result = await MlService.instance.classify(imagePath);
-      _lastLesionCount = MlService.instance.lastLesionCount;
+      final result = await MlService.instance.analyze(imagePath);
 
       final String disease;
       final double confidence;
-      if (result is MlDetections) {
-        _lastProbabilities = result.scores;
-        _noDetection = false;
-        _failureMode = null;
-        disease = result.scores.entries.first.key;
-        confidence = result.scores.entries.first.value;
-      } else if (result is MlNoDetection) {
-        _lastProbabilities = {};
-        _noDetection = true;
-        _failureMode = null;
-        disease = 'no_detection';
-        confidence = 0.0;
-      } else {
-        // MlModelUnavailable — model failed; no fabricated values; no SQLite write
-        final unavailable = result as MlModelUnavailable;
-        _lastProbabilities = {};
-        _noDetection = false;
-        _failureMode = unavailable.mode;
-        disease = 'model_unavailable';
-        confidence = 0.0;
+      switch (result) {
+        case MlSuccess(result: final r):
+          _lastResult = r;
+          _failureMode = null;
+          final top = r.top;
+          _noDetection = top == null;
+          disease = top?.classKey ?? 'no_detection';
+          confidence = top?.conf ?? 0.0;
+        case MlFailure(mode: final mode):
+          // No fabricated values; the caller must not persist this result.
+          _lastResult = null;
+          _noDetection = false;
+          _failureMode = mode;
+          disease = 'model_unavailable';
+          confidence = 0.0;
       }
 
       final d = Diagnosis(
@@ -130,10 +134,9 @@ class DiagnosisProvider extends ChangeNotifier {
 
   void resetState() {
     _state = AnalysisState.idle;
-    _lastProbabilities = {};
+    _lastResult = null;
     _noDetection = false;
     _failureMode = null;
-    _lastLesionCount = 1;
     _errorMessage = null;
     notifyListeners();
   }
