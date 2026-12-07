@@ -1,8 +1,9 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/diagnosis.dart';
+import '../services/photo_store.dart';
 import '../utils/disease_data.dart';
+import 'legacy_badge.dart';
 
 class DiagnosisCard extends StatelessWidget {
   final Diagnosis diagnosis;
@@ -18,12 +19,14 @@ class DiagnosisCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final info = kDiseaseInfo[diagnosis.disease];
-    final color = diseaseColor(diagnosis.disease);
-    final name = info?['nameEs'] ?? diagnosis.disease;
+    final key = diagnosis.displayKey;
+    final info = kDiseaseInfo[key];
+    final color = diseaseColor(key);
+    final name = info?['nameEs'] ?? key;
     final severity = info?['severity'] ?? 'unknown';
-    final showConfidence = diagnosis.disease != 'no_detection' &&
-        diagnosis.disease != 'model_unavailable';
+    final showConfidence = !diagnosis.isNoDetection;
+    final photo = PhotoStore.instance.fileFor(diagnosis.imagePath);
+    final count = diagnosis.isLegacy ? null : diagnosis.detections.length;
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -36,12 +39,11 @@ class DiagnosisCard extends StatelessWidget {
             SizedBox(
               width: 80,
               height: 80,
-              child: File(diagnosis.imagePath).existsSync()
-                  ? Image.file(File(diagnosis.imagePath), fit: BoxFit.cover)
+              child: photo.existsSync()
+                  ? Image.file(photo, fit: BoxFit.cover, cacheWidth: 240)
                   : Container(
                       color: color.withAlpha(30),
-                      child: Icon(diseaseIcon(diagnosis.disease),
-                          color: color, size: 36),
+                      child: Icon(diseaseIcon(key), color: color, size: 36),
                     ),
             ),
             // Info
@@ -99,10 +101,17 @@ class DiagnosisCard extends StatelessWidget {
                       children: [
                         if (showConfidence)
                           Text(
-                            '${(diagnosis.confidence * 100).toStringAsFixed(1)}% confianza',
+                            count == null
+                                ? 'confianza ${diagnosis.confidence.toStringAsFixed(2)}'
+                                : '$count ${count == 1 ? 'detección' : 'detecciones'} · '
+                                    'máx. ${diagnosis.confidence.toStringAsFixed(2)}',
                             style: TextStyle(
-                                fontSize: 12, color: Colors.grey.shade600),
+                                fontSize: 12, color: Colors.grey.shade700),
                           ),
+                        if (diagnosis.isLegacy) ...[
+                          const SizedBox(width: 6),
+                          const LegacyBadge(),
+                        ],
                         const Spacer(),
                         Text(
                           DateFormat('dd/MM/yyyy HH:mm')

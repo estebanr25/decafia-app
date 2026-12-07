@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/diagnosis_provider.dart';
+import '../app_info.dart';
+import '../ml/model_info.dart';
 import '../services/ml_service.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -10,7 +12,14 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = context.watch<DiagnosisProvider>();
     final count = provider.history.length;
-    final modelLoaded = MlService.instance.isModelLoaded;
+    final ml = MlService.instance;
+    final failure = ml.initFailure;
+    final (modelIcon, modelColor, modelStatus) = failure != null
+        ? (Icons.error_outline, Colors.red.shade700,
+            'No disponible en esta instalación. Reinstale la aplicación.')
+        : ml.isModelLoaded
+            ? (Icons.check_circle, const Color(0xFF2E7D32), 'Listo en este teléfono')
+            : (Icons.schedule, Colors.grey.shade700, 'Se carga en el primer análisis');
 
     return Scaffold(
       appBar: AppBar(title: const Text('Ajustes')),
@@ -20,19 +29,14 @@ class SettingsScreen extends StatelessWidget {
           const _SectionHeader('Aplicación'),
           const _InfoTile(
             icon: Icons.info_outline,
-            title: 'DECAFIA',
-            subtitle: 'Detección de enfermedades del café con IA · v1.0.0',
+            title: 'DECAF IA',
+            subtitle: 'Detección de Enfermedades en el Café con Inteligencia Artificial · v$kAppVersion',
           ),
           _InfoTile(
-            icon: modelLoaded ? Icons.check_circle : Icons.warning_amber,
-            iconColor: modelLoaded
-                ? const Color(0xFF2E7D32)
-                : Colors.amber.shade700,
-            title: 'Modelo de IA',
-            subtitle: modelLoaded
-                ? 'Modelo ONNX cargado correctamente'
-                : 'Modelo no encontrado — modo demo activo.\n'
-                    'Coloca decafia.onnx en assets/models/',
+            icon: modelIcon,
+            iconColor: modelColor,
+            title: 'Modelo ${ModelInfo.id}',
+            subtitle: '$modelStatus\nSHA-256 ${ModelInfo.sha256.substring(0, 12)}…',
           ),
 
           // ── Data ───────────────────────────────────────────────────

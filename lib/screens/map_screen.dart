@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
+import '../app_info.dart';
+import '../widgets/legacy_badge.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import '../models/diagnosis.dart';
 import '../providers/diagnosis_provider.dart';
 import '../services/location_service.dart';
 import '../utils/disease_data.dart';
+import '../widgets/location_permission.dart';
 import 'result_screen.dart';
 
 // Colombia center — shown on first load before any diagnosis markers
@@ -30,6 +31,8 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void initState() {
     super.initState();
+    // Show the user's position only if location is already allowed: this tab
+    // is built at app start, so it must never trigger a permission prompt.
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadCurrentPosition());
   }
 
@@ -38,78 +41,22 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _loadCurrentPosition() async {
     if (_loadingPosition) return;
     setState(() => _loadingPosition = true);
-
-    final pos = await LocationService.getCurrentPosition();
+    final pos = await LocationService.currentPosition(timeout: const Duration(seconds: 10));
     if (!mounted) return;
-
-    if (pos == null) {
-      setState(() => _loadingPosition = false);
-      final denied = !(await LocationService.hasPermission());
-      if (denied && mounted) {
-        final permanent = await Geolocator.checkPermission() ==
-            LocationPermission.deniedForever;
-        _showPermissionDialog(permanent: permanent);
-      }
-      return;
-    }
-
     setState(() {
       _loadingPosition = false;
-      _currentPosition = LatLng(pos.latitude, pos.longitude);
+      if (pos != null) _currentPosition = LatLng(pos.latitude, pos.longitude);
     });
   }
 
-  void _centerOnMe() async {
-    if (_currentPosition != null) {
-      _mapController.move(_currentPosition!, 14);
-      return;
+  Future<void> _centerOnMe() async {
+    if (_currentPosition == null) {
+      if (!await locationAllowedOnRequest(context)) return;
+      await _loadCurrentPosition();
     }
-    await _loadCurrentPosition();
     if (_currentPosition != null && mounted) {
       _mapController.move(_currentPosition!, 14);
     }
-  }
-
-  void _showPermissionDialog({required bool permanent}) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.location_off, size: 40, color: Colors.orange),
-        title: const Text('Permiso de ubicación'),
-        content: Text(
-          permanent
-              ? 'El acceso a la ubicación fue denegado permanentemente. '
-                  'Ve a Ajustes del teléfono → Aplicaciones → DECAFIA → Permisos '
-                  'y activa la ubicación para ver tu posición en el mapa.'
-              : 'DECAFIA necesita acceso a tu ubicación para:\n'
-                  '• Mostrar tu posición en el mapa\n'
-                  '• Geolocalizar los diagnósticos\n\n'
-                  'Sin este permiso el mapa usará la ubicación predeterminada.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-          if (permanent)
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                openAppSettings();
-              },
-              child: const Text('Abrir ajustes'),
-            )
-          else
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                _loadCurrentPosition();
-              },
-              child: const Text('Permitir'),
-            ),
-        ],
-      ),
-    );
   }
 
   // ── Map fit ────────────────────────────────────────────────────────────────
@@ -140,9 +87,10 @@ class _MapScreenState extends State<MapScreen> {
   // ── Bottom sheet ───────────────────────────────────────────────────────────
 
   void _showDiagnosisSheet(BuildContext context, Diagnosis d) {
-    final info = kDiseaseInfo[d.disease];
-    final color = diseaseColor(d.disease);
-    final name = info?['nameEs'] ?? d.disease;
+    final key = d.displayKey;
+    final info = kDiseaseInfo[key];
+    final color = diseaseColor(key);
+    final name = info?['nameEs'] ?? key;
 
     showModalBottomSheet(
       context: context,
@@ -156,7 +104,7 @@ class _MapScreenState extends State<MapScreen> {
           children: [
             Row(
               children: [
-                Icon(diseaseIcon(d.disease), color: color),
+                Icon(diseaseIcon(key), color: color),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(name,
@@ -165,17 +113,30 @@ class _MapScreenState extends State<MapScreen> {
                           fontWeight: FontWeight.bold,
                           color: color)),
                 ),
-                Text('${(d.confidence * 100).toStringAsFixed(1)}%',
-                    style: TextStyle(
-                        color: color, fontWeight: FontWeight.bold)),
+                if (!d.isNoDetection)
+                  Text(d.confidence.toStringAsFixed(2),
+                      style: TextStyle(
+                          color: color, fontWeight: FontWeight.bold)),
+                if (d.isLegacy) ...[
+                  const SizedBox(width: 8),
+                  const LegacyBadge(),
+                ],
               ],
             ),
             const SizedBox(height: 8),
             Text(
               '${d.latitude!.toStringAsFixed(5)}, '
               '${d.longitude!.toStringAsFixed(5)}',
-              style: TextStyle(color: Colors.grey.shade600),
+              style: TextStyle(color: Colors.grey.shade700),
             ),
+            if (d.hasLegacyFallbackLocation)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Ubicación no real: punto fijo que guardaba una versión anterior sin GPS.',
+                  style: TextStyle(color: Colors.grey.shade700),
+                ),
+              ),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
@@ -239,7 +200,7 @@ class _MapScreenState extends State<MapScreen> {
               TileLayer(
                 urlTemplate:
                     'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.decafia.app',
+                userAgentPackageName: kApplicationId,
               ),
 
               // ── Blue dot — current GPS position ────────────────────
@@ -272,7 +233,11 @@ class _MapScreenState extends State<MapScreen> {
               // ── Diagnosis markers ──────────────────────────────────
               MarkerLayer(
                 markers: withLocation.map((d) {
-                  final color = diseaseColor(d.disease);
+                  final key = d.displayKey;
+                  // Rows with the legacy fallback point are drawn faded.
+                  final color = d.hasLegacyFallbackLocation
+                      ? diseaseColor(key).withAlpha(110)
+                      : diseaseColor(key);
                   return Marker(
                     point: LatLng(d.latitude!, d.longitude!),
                     width: 40,
@@ -294,7 +259,9 @@ class _MapScreenState extends State<MapScreen> {
                           ],
                         ),
                         child: Icon(
-                          diseaseIcon(d.disease),
+                          d.hasLegacyFallbackLocation
+                              ? Icons.question_mark
+                              : diseaseIcon(key),
                           color: Colors.white,
                           size: 20,
                         ),

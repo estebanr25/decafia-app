@@ -30,7 +30,7 @@ class HistoryScreen extends StatelessWidget {
       ),
     );
     if (confirm == true && context.mounted) {
-      await context.read<DiagnosisProvider>().deleteDiagnosis(d.id!);
+      await context.read<DiagnosisProvider>().deleteDiagnosis(d);
     }
   }
 
@@ -140,7 +140,10 @@ class _StatsBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final stats = provider.diseaseStats;
+    final stats = <String, int>{
+      ...provider.classStats,
+      if (provider.noDetectionCount > 0) 'no_detection': provider.noDetectionCount,
+    };
     return Container(
       height: 80,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),

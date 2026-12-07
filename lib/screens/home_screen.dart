@@ -86,7 +86,7 @@ class _DashboardTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<DiagnosisProvider>();
-    final stats = provider.diseaseStats;
+    final stats = provider.classStats;
     final recent = provider.history.take(3).toList();
 
     return Scaffold(
@@ -118,9 +118,7 @@ class _DashboardTab extends StatelessWidget {
             _SummaryGrid(
               total: provider.history.length,
               withLocation: provider.historyWithLocation.length,
-              diseases: stats.keys
-                  .where((k) => k != 'sano')
-                  .length,
+              diseases: stats.length,
             ),
             const SizedBox(height: 20),
 

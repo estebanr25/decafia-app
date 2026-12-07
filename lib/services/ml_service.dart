@@ -31,12 +31,17 @@ class MlFailure extends MlResult {
   final String reason;
 }
 
+/// Anything that can analyse a photo (the real model, or a fake in tests).
+abstract interface class ImageAnalyzer {
+  Future<MlResult> analyze(String imagePath);
+}
+
 /// Runs `decafia_grouped_v1` on-device with ONNX Runtime.
 ///
 /// All image maths lives in pure functions (`lib/ml/`) so it can be unit
 /// tested against Ultralytics fixtures; this class only handles I/O, the
 /// session lifecycle, isolates and timeouts.
-class MlService {
+class MlService implements ImageAnalyzer {
   MlService._();
   static final MlService instance = MlService._();
 
@@ -49,6 +54,9 @@ class MlService {
   MlFailure? _initFailure;
 
   bool get isModelLoaded => _session != null;
+
+  /// Why the model could not be loaded, once initialisation has run.
+  MlFailure? get initFailure => _initFailure;
 
   Future<void> init() => _initFuture ??= _init();
 
@@ -102,6 +110,7 @@ class MlService {
   }
 
   /// Analyses one photo. Always resolves; failures come back as [MlFailure].
+  @override
   Future<MlResult> analyze(String imagePath) async {
     await init();
     final session = _session;
