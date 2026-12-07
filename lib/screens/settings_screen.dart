@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../providers/diagnosis_provider.dart';
 import '../services/ml_service.dart';
 
@@ -18,8 +17,8 @@ class SettingsScreen extends StatelessWidget {
       body: ListView(
         children: [
           // ── App info ────────────────────────────────────────────────
-          _SectionHeader('Aplicación'),
-          _InfoTile(
+          const _SectionHeader('Aplicación'),
+          const _InfoTile(
             icon: Icons.info_outline,
             title: 'DECAFIA',
             subtitle: 'Detección de enfermedades del café con IA · v1.0.0',
@@ -37,7 +36,7 @@ class SettingsScreen extends StatelessWidget {
           ),
 
           // ── Data ───────────────────────────────────────────────────
-          _SectionHeader('Datos'),
+          const _SectionHeader('Datos'),
           ListTile(
             leading: const Icon(Icons.history),
             title: const Text('Diagnósticos guardados'),
@@ -91,22 +90,22 @@ class SettingsScreen extends StatelessWidget {
           ),
 
           // ── Enfermedades ───────────────────────────────────────────
-          _SectionHeader('Enfermedades detectadas'),
+          const _SectionHeader('Enfermedades detectadas'),
           const _DiseaseReference(),
 
           // ── About ──────────────────────────────────────────────────
-          _SectionHeader('Acerca de'),
-          ListTile(
-            leading: const Icon(Icons.school),
-            title: const Text('Proyecto académico'),
-            subtitle: const Text(
+          const _SectionHeader('Acerca de'),
+          const ListTile(
+            leading: Icon(Icons.school),
+            title: Text('Proyecto académico'),
+            subtitle: Text(
                 'Desarrollado como proyecto de investigación en '
                 'detección temprana de enfermedades del café.'),
           ),
-          ListTile(
-            leading: const Icon(Icons.coffee),
-            title: const Text('Cultivos objetivo'),
-            subtitle: const Text(
+          const ListTile(
+            leading: Icon(Icons.coffee),
+            title: Text('Cultivos objetivo'),
+            subtitle: Text(
                 'Coffea arabica · Variedades Colombia, Castillo, '
                 'Caturra · Zonas cafeteras de Colombia'),
           ),

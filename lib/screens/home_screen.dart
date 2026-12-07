@@ -1,7 +1,5 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:intl/intl.dart';
 import '../providers/diagnosis_provider.dart';
 import '../utils/disease_data.dart';
 import '../widgets/diagnosis_card.dart';
@@ -88,11 +86,11 @@ class _DashboardTab extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Row(
+        title: const Row(
           children: [
-            const Icon(Icons.coffee, color: Colors.white),
-            const SizedBox(width: 8),
-            const Text('DECAFIA'),
+            Icon(Icons.coffee, color: Colors.white),
+            SizedBox(width: 8),
+            Text('DECAFIA'),
           ],
         ),
       ),

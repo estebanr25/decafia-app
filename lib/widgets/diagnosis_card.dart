@@ -22,7 +22,7 @@ class DiagnosisCard extends StatelessWidget {
     final color = diseaseColor(diagnosis.disease);
     final name = info?['nameEs'] ?? diagnosis.disease;
     final severity = info?['severity'] ?? 'unknown';
-    final _showConfidence = diagnosis.disease != 'no_detection' &&
+    final showConfidence = diagnosis.disease != 'no_detection' &&
         diagnosis.disease != 'model_unavailable';
 
     return Card(
@@ -84,7 +84,7 @@ class DiagnosisCard extends StatelessWidget {
                         ),
                       ],
                     ),
-                    if (_showConfidence) ...[
+                    if (showConfidence) ...[
                       const SizedBox(height: 4),
                       LinearProgressIndicator(
                         value: diagnosis.confidence,
@@ -97,7 +97,7 @@ class DiagnosisCard extends StatelessWidget {
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        if (_showConfidence)
+                        if (showConfidence)
                           Text(
                             '${(diagnosis.confidence * 100).toStringAsFixed(1)}% confianza',
                             style: TextStyle(
