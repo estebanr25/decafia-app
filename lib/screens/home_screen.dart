@@ -20,22 +20,23 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _currentIndex = 0;
 
-  static const List<Widget> _screens = [
-    _DashboardTab(),
-    DiagnoseScreen(),
-    HistoryScreen(),
-    MapScreen(),
-    LibraryScreen(),
-    SettingsScreen(),
-  ];
+  void _selectTab(int index) => setState(() => _currentIndex = index);
 
   @override
   Widget build(BuildContext context) {
+    final screens = <Widget>[
+      _DashboardTab(onSelectTab: _selectTab),
+      const DiagnoseScreen(),
+      const HistoryScreen(),
+      const MapScreen(),
+      const LibraryScreen(),
+      const SettingsScreen(),
+    ];
     return Scaffold(
-      body: IndexedStack(index: _currentIndex, children: _screens),
+      body: IndexedStack(index: _currentIndex, children: screens),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
-        onDestinationSelected: (i) => setState(() => _currentIndex = i),
+        onDestinationSelected: _selectTab,
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
@@ -76,7 +77,11 @@ class _HomeScreenState extends State<HomeScreen> {
 // ── Dashboard tab ─────────────────────────────────────────────────────────────
 
 class _DashboardTab extends StatelessWidget {
-  const _DashboardTab();
+  const _DashboardTab({required this.onSelectTab});
+
+  /// Switches the bottom-navigation tab (replaces the former
+  /// findAncestorStateOfType + setState hack).
+  final ValueChanged<int> onSelectTab;
 
   @override
   Widget build(BuildContext context) {
@@ -101,12 +106,7 @@ class _DashboardTab extends StatelessWidget {
           children: [
             // ── Hero card ────────────────────────────────────────────
             _HeroCard(
-              onDiagnose: () {
-                // Switch to Diagnose tab via HomeScreen state
-                final state = context
-                    .findAncestorStateOfType<_HomeScreenState>();
-                state?.setState(() => state._currentIndex = 1);
-              },
+              onDiagnose: () => onSelectTab(1),
             ),
             const SizedBox(height: 20),
 
@@ -145,11 +145,7 @@ class _DashboardTab extends StatelessWidget {
                           ?.copyWith(fontWeight: FontWeight.bold)),
                   const Spacer(),
                   TextButton(
-                    onPressed: () {
-                      final state = context
-                          .findAncestorStateOfType<_HomeScreenState>();
-                      state?.setState(() => state._currentIndex = 2);
-                    },
+                    onPressed: () => onSelectTab(2),
                     child: const Text('Ver todo'),
                   ),
                 ],
@@ -165,11 +161,7 @@ class _DashboardTab extends StatelessWidget {
                   )),
             ] else
               _EmptyState(
-                onDiagnose: () {
-                  final state = context
-                      .findAncestorStateOfType<_HomeScreenState>();
-                  state?.setState(() => state._currentIndex = 1);
-                },
+                onDiagnose: () => onSelectTab(1),
               ),
           ],
         ),
