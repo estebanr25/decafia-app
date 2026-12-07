@@ -7,7 +7,9 @@
 .atom/
 .build/
 .buildlog/
-.histo# Flutter/Dart
+.history
+
+# Flutter/Dart
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
@@ -24,7 +26,7 @@ android/key.properties
 *.keystore
 *.jks
 
-# Modelo ONNX - no subir
+# ONNX models are never committed (download + SHA check: see README / build_apk.ps1)
 assets/models/*.onnx
 
 # Base de datos local
@@ -38,3 +40,9 @@ assets/models/*.onnx
 .idea/
 *.iml
 .vscode/
+
+# Build logs
+build_apk_log.txt
+
+# Claude Code local settings
+.claude/settings.local.json
