@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the ML tests on a Linux host, including the end-to-end parity layer (C),
-# which needs the ONNX Runtime shared library shipped inside the `onnxruntime`
+# which needs the ONNX Runtime shared library shipped inside the `onnxruntime_v2`
 # plugin. Requires assets/models/decafia_grouped_v1_best.onnx.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 ort_root=$(python3 -c "
 import json
 cfg = json.load(open('.dart_tool/package_config.json'))
-print(next(p['rootUri'] for p in cfg['packages'] if p['name'] == 'onnxruntime').replace('file://', ''))
+print(next(p['rootUri'] for p in cfg['packages'] if p['name'] in ('onnxruntime_v2', 'onnxruntime')).replace('file://', ''))
 ")
 lib_dir="$ort_root/linux"
 if ! ls "$lib_dir"/libonnxruntime.so* > /dev/null 2>&1; then

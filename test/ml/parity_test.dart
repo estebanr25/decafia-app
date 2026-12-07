@@ -25,7 +25,7 @@ import 'package:decafia_app/ml/postprocess.dart';
 import 'package:decafia_app/ml/preprocess.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import 'package:onnxruntime/onnxruntime.dart';
+import 'package:onnxruntime_v2/onnxruntime_v2.dart';
 
 const fixtureDir = 'test/fixtures/parity';
 

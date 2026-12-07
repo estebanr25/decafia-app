@@ -11,3 +11,6 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# Native build intermediates (Flutter >= 3.29 / AGP)
+.cxx/
