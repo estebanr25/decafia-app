@@ -1,0 +1,46 @@
+{
+ "generator": "ultralytics 8.4.148, onnxruntime 1.29.0",
+ "model": "decafia_grouped_v1_best.onnx",
+ "model_sha256": "3fe3e5d9f78c20df39576f0e36934726e358c0073cb3bd0402b26650422ecadf",
+ "conf": 0.5,
+ "iou": 0.5,
+ "imgsz": 640,
+ "images": [
+  {
+   "image": "COCO_M_A_16.jpg",
+   "width": 832,
+   "height": 960,
+   "n_boxes": 6
+  },
+  {
+   "image": "MINADOR_15.jpg",
+   "width": 960,
+   "height": 512,
+   "n_boxes": 10
+  },
+  {
+   "image": "MINADO_RECORTES_126.jpg",
+   "width": 669,
+   "height": 581,
+   "n_boxes": 9
+  },
+  {
+   "image": "ROYA_MA_20.jpg",
+   "width": 448,
+   "height": 960,
+   "n_boxes": 20
+  },
+  {
+   "image": "ROYA_P_A_44.jpg",
+   "width": 960,
+   "height": 512,
+   "n_boxes": 10
+  },
+  {
+   "image": "SANAS_SOCORRO_109.jpg",
+   "width": 960,
+   "height": 704,
+   "n_boxes": 0
+  }
+ ]
+}
