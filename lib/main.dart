@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'providers/diagnosis_provider.dart';
 import 'services/database_service.dart';
+import 'services/photo_store.dart';
 import 'screens/home_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-  await DatabaseService.instance.database; // warm up SQLite
+  await DatabaseService.instance.database; // opens and migrates SQLite
+  await PhotoStore.instance.init();
   runApp(
     ChangeNotifierProvider(
       create: (_) => DiagnosisProvider()..loadHistory(),
