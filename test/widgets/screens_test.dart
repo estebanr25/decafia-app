@@ -143,6 +143,31 @@ void main() {
     expect(await onboardingDone(), isTrue);
   });
 
+  testWidgets('large text (1.6x) does not overflow home, history or guide', (tester) async {
+    await tester.runAsync(seed);
+    tester.view.physicalSize = const Size(360 * 3, 740 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    for (final screen in <Widget>[HomeScreen(onSelectTab: (_) {}), const HistoryScreen(), const GuideScreen()]) {
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: provider,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            builder:
+                (context, child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.6)),
+                  child: child!,
+                ),
+            home: screen,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: screen.runtimeType.toString());
+    }
+  });
+
   test('share text: one line per class with counts, decimal comma and the disclaimer', () {
     final d = v2('', const [
       Detection(cls: 2, conf: 0.93, box: Rect.fromLTRB(0, 0, 1, 1)),
