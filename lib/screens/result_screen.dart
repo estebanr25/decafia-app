@@ -2,14 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-import '../ml/model_info.dart';
+import '../content/leaf_classes.dart';
+import '../copy/strings.dart';
 import '../models/diagnosis.dart';
 import '../providers/diagnosis_provider.dart';
 import '../services/photo_store.dart';
-import '../utils/disease_data.dart';
+import '../services/share_service.dart';
+import '../theme/app_theme.dart';
+import '../theme/tokens.dart';
+import '../widgets/common.dart';
+import '../widgets/detection_overlay.dart';
 import '../widgets/legacy_badge.dart';
+import 'photo_viewer_screen.dart';
 
-/// Shows one saved diagnosis. Everything on screen comes from the
+/// Shows one saved analysis. Everything on screen comes from the
 /// [Diagnosis] (looked up again by id, so a late GPS fix or edited notes
 /// appear); nothing is read from the provider's last-analysis state.
 ///
@@ -26,10 +32,10 @@ class ResultScreen extends StatefulWidget {
 }
 
 class _ResultScreenState extends State<ResultScreen> {
-  late final TextEditingController _notes =
-      TextEditingController(text: widget.diagnosis.notes);
+  late final TextEditingController _notes = TextEditingController(text: widget.diagnosis.notes);
   bool _notesDirty = false;
   bool _discarded = false;
+  bool _sharing = false;
 
   @override
   void initState() {
@@ -53,16 +59,16 @@ class _ResultScreenState extends State<ResultScreen> {
     final id = widget.diagnosis.id!;
     messenger.showSnackBar(
       SnackBar(
-        content: const Text('Diagnóstico guardado'),
+        content: const Text(S.snackSaved),
         duration: const Duration(seconds: 6),
         action: SnackBarAction(
-          label: 'Deshacer',
+          label: S.snackUndo,
           onPressed: () async {
             if (_discarded) return;
             _discarded = true;
             await provider.deleteDiagnosis(provider.byId(id) ?? widget.diagnosis);
             if (mounted) Navigator.of(context).pop();
-            messenger.showSnackBar(const SnackBar(content: Text('Diagnóstico descartado')));
+            messenger.showSnackBar(const SnackBar(content: Text(S.snackDiscarded)));
           },
         ),
       ),
@@ -74,148 +80,210 @@ class _ResultScreenState extends State<ResultScreen> {
     if (!mounted) return;
     setState(() => _notesDirty = false);
     FocusScope.of(context).unfocus();
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Notas guardadas')));
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(S.notesSaved)));
+  }
+
+  Future<void> _share(Diagnosis d) async {
+    setState(() => _sharing = true);
+    try {
+      await ShareService.share(d);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(S.shareFailed)));
+      }
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<DiagnosisProvider>();
-    final d = (widget.diagnosis.id == null ? null : provider.byId(widget.diagnosis.id!)) ??
-        widget.diagnosis;
-    final key = d.displayKey;
-    final info = kDiseaseInfo[key];
-    final color = diseaseColor(key);
-    final file = PhotoStore.instance.fileFor(d.imagePath);
+    final d = (widget.diagnosis.id == null ? null : provider.byId(widget.diagnosis.id!)) ?? widget.diagnosis;
+    final tt = Theme.of(context).textTheme;
 
     return Scaffold(
-      appBar: AppBar(title: Text(widget.isNew ? 'Resultado' : 'Diagnóstico guardado')),
+      appBar: AppBar(
+        title: Text(widget.isNew ? S.resultTitleNew : S.resultTitleSaved),
+        actions: [
+          IconButton(tooltip: S.share, onPressed: _sharing ? null : () => _share(d), icon: const Icon(Icons.ios_share)),
+        ],
+      ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.only(bottom: Tokens.s6),
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: file.existsSync()
-                ? Image.file(file, width: double.infinity, height: 240, fit: BoxFit.cover)
-                : Container(
-                    height: 240,
-                    color: Colors.grey.shade200,
-                    alignment: Alignment.center,
-                    child: const Text('La foto ya no está disponible'),
+          _Photo(diagnosis: d),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Tokens.s4, Tokens.s3, Tokens.s4, 0),
+            child: Row(
+              children: [
+                Text(DateFormat('dd/MM/yyyy · HH:mm').format(d.timestamp), style: monoStyle(13, color: Tokens.ink2)),
+                const Spacer(),
+                if (d.isLegacy) const LegacyBadge(),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Tokens.s4, Tokens.s3, Tokens.s4, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (d.isNoDetection) const _NoDetectionPanel() else _DetectionsPanel(diagnosis: d),
+                if (d.isLegacy) ...[
+                  const SizedBox(height: Tokens.s3),
+                  Text(S.legacyBody, style: tt.bodyMedium?.copyWith(color: Tokens.ink2)),
+                ],
+                const SizedBox(height: Tokens.s5),
+                Text(S.todoTitle, style: tt.titleMedium),
+                const SizedBox(height: Tokens.s1),
+                for (final line in S.todo) Bullet(line),
+                const SizedBox(height: Tokens.s4),
+                AsideNote(child: Text(S.disclaimerShort, style: tt.bodyMedium?.copyWith(color: Tokens.ink))),
+                const SizedBox(height: Tokens.s4),
+                const Divider(),
+                _LocationTile(diagnosis: d),
+                const Divider(),
+                const SizedBox(height: Tokens.s4),
+                Text(S.notesTitle, style: tt.titleMedium),
+                const SizedBox(height: Tokens.s2),
+                TextField(
+                  controller: _notes,
+                  maxLines: 3,
+                  minLines: 2,
+                  textCapitalization: TextCapitalization.sentences,
+                  onChanged: (v) => setState(() => _notesDirty = v.trim() != d.notes),
+                  decoration: const InputDecoration(hintText: S.notesHint),
+                ),
+                const SizedBox(height: Tokens.s2),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton(
+                    onPressed: _notesDirty ? () => _saveNotes(d) : null,
+                    child: const Text(S.notesSave),
                   ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Text(DateFormat('dd/MM/yyyy HH:mm').format(d.timestamp),
-                  style: TextStyle(color: Colors.grey.shade700)),
-              const Spacer(),
-              if (d.isLegacy) const LegacyBadge(),
-            ],
-          ),
-          const SizedBox(height: 12),
-          if (d.isNoDetection) const _NoDetectionCard() else _DetectionsCard(diagnosis: d, color: color),
-          if (d.isLegacy) ...[
-            const SizedBox(height: 12),
-            Text(
-              'Este diagnóstico se hizo con un modelo anterior de la app. '
-              'Sus resultados no son comparables con los actuales.',
-              style: TextStyle(color: Colors.grey.shade700, height: 1.4),
-            ),
-          ],
-          const SizedBox(height: 16),
-          if (info != null && !d.isNoDetection) ...[
-            _InfoSection('Descripción', info['description']!),
-            _InfoSection('Síntomas', info['symptoms']!),
-            _InfoSection('Tratamiento', info['treatment']!),
-          ],
-          const Divider(),
-          _LocationTile(diagnosis: d),
-          const Divider(),
-          const SizedBox(height: 8),
-          Text('Notas', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _notes,
-            maxLines: 3,
-            onChanged: (v) => setState(() => _notesDirty = v.trim() != d.notes),
-            decoration: const InputDecoration(
-              hintText: 'Observaciones sobre esta muestra (lote, variedad, fecha…)',
-              border: OutlineInputBorder(),
+                ),
+                if (!d.isLegacy) ...[
+                  const SizedBox(height: Tokens.s4),
+                  Text(S.meta(d.modelId, d.inferenceMs ?? 0), style: monoStyle(12, color: Tokens.ink2)),
+                ],
+              ],
             ),
           ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton(
-              onPressed: _notesDirty ? () => _saveNotes(d) : null,
-              child: const Text('Guardar notas'),
-            ),
-          ),
-          const SizedBox(height: 16),
-          if (!d.isLegacy)
-            Text(
-              'Modelo ${d.modelId} · análisis ${((d.inferenceMs ?? 0) / 1000).toStringAsFixed(1)} s',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-            ),
         ],
       ),
     );
   }
 }
 
-/// Top class plus one row per detected class: detections after NMS and the
-/// highest model confidence.
-class _DetectionsCard extends StatelessWidget {
-  const _DetectionsCard({required this.diagnosis, required this.color});
+/// Photo with boxes; tap opens the zoomable viewer.
+class _Photo extends StatelessWidget {
+  const _Photo({required this.diagnosis});
 
   final Diagnosis diagnosis;
-  final Color color;
 
   @override
   Widget build(BuildContext context) {
+    final d = diagnosis;
+    final file = PhotoStore.instance.fileFor(d.imagePath);
+    final size =
+        (d.imageWidth != null && d.imageHeight != null)
+            ? Size(d.imageWidth!.toDouble(), d.imageHeight!.toDouble())
+            : null;
+    if (!file.existsSync()) {
+      return const SizedBox(height: 200, child: PhotoMissing());
+    }
+    final height = (MediaQuery.sizeOf(context).height * 0.42).clamp(220.0, 420.0);
+    return Semantics(
+      button: true,
+      label: S.photoOpenHint,
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PhotoViewerScreen(diagnosis: d))),
+        child: SizedBox(
+          height: height,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Hero(tag: 'photo-${d.id}', child: DetectionImage(file: file, detections: d.detections, imageSize: size)),
+              const Positioned(
+                right: Tokens.s3,
+                bottom: Tokens.s3,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Tokens.paper,
+                    borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
+                  ),
+                  child: Padding(padding: EdgeInsets.all(6), child: Icon(Icons.zoom_in, size: 22, color: Tokens.ink)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One row per detected class: detections after NMS and the highest model
+/// confidence. No severity: the model does not measure it.
+class _DetectionsPanel extends StatelessWidget {
+  const _DetectionsPanel({required this.diagnosis});
+
+  final Diagnosis diagnosis;
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
     final counts = diagnosis.countsByClass;
     final best = diagnosis.maxConfByClass;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: color.withAlpha(20),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withAlpha(80)),
+    final keys = best.keys.toList()..sort((a, b) => best[b]!.compareTo(best[a]!));
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final cls in keys) ...[
+            Row(
+              children: [
+                ClassSwatch(cls, size: 14),
+                const SizedBox(width: Tokens.s2),
+                Expanded(child: Text(className(cls), style: tt.headlineSmall)),
+                if (!diagnosis.isLegacy) Text(S.count(counts[cls] ?? 0), style: tt.bodyMedium),
+              ],
+            ),
+            const SizedBox(height: Tokens.s1),
+            Row(
+              children: [
+                Expanded(child: Text(S.confMaxLabel, style: tt.bodyMedium?.copyWith(color: Tokens.ink2))),
+                Text(fmtConf(best[cls]!), style: monoStyle(17)),
+              ],
+            ),
+            if (cls != keys.last) const Padding(padding: EdgeInsets.symmetric(vertical: Tokens.s3), child: Divider()),
+          ],
+          const SizedBox(height: Tokens.s3),
+          Text(S.confHelp, style: tt.bodySmall?.copyWith(color: Tokens.ink2)),
+        ],
       ),
+    );
+  }
+}
+
+class _NoDetectionPanel extends StatelessWidget {
+  const _NoDetectionPanel();
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final cls in best.keys) ...[
-            Row(
-              children: [
-                Icon(diseaseIcon(cls), color: diseaseColor(cls)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(kDiseaseInfo[cls]?['nameEs'] ?? cls,
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                ),
-                if (!diagnosis.isLegacy)
-                  Text('${counts[cls]} ${counts[cls] == 1 ? 'detección' : 'detecciones'}'),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                const Expanded(child: Text('Confianza del modelo (máxima)')),
-                Text(best[cls]!.toStringAsFixed(2),
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontFeatures: [FontFeature.tabularFigures()])),
-              ],
-            ),
-            const SizedBox(height: 4),
-            LinearProgressIndicator(
-              value: best[cls],
-              color: diseaseColor(cls),
-              backgroundColor: diseaseColor(cls).withAlpha(40),
-              minHeight: 6,
-            ),
-            if (cls != best.keys.last) const SizedBox(height: 16),
-          ],
+          Text(S.noneTitle, style: tt.headlineSmall),
+          const SizedBox(height: Tokens.s2),
+          Text(S.noneBody, style: tt.bodyLarge),
+          const SizedBox(height: Tokens.s2),
+          Text(S.noneCaution, style: tt.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(height: Tokens.s3),
+          Text(S.noneTipsTitle, style: tt.titleSmall),
+          for (final tip in S.noneTips) Bullet(tip, style: tt.bodyMedium),
         ],
       ),
     );
@@ -231,95 +299,28 @@ class _LocationTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final d = diagnosis;
     if (!d.hasLocation) {
-      return ListTile(
+      return const ListTile(
         contentPadding: EdgeInsets.zero,
-        leading: Icon(Icons.location_off, color: Colors.grey.shade500),
-        title: const Text('Sin ubicación'),
-        subtitle: const Text('No se registró la ubicación de esta muestra.'),
+        leading: Icon(Icons.location_off_outlined),
+        title: Text(S.locNoneTitle),
+        subtitle: Text(S.locNoneBody),
       );
     }
     final coords = '${d.latitude!.toStringAsFixed(5)}, ${d.longitude!.toStringAsFixed(5)}';
     if (d.hasLegacyFallbackLocation) {
       return ListTile(
         contentPadding: EdgeInsets.zero,
-        leading: Icon(Icons.wrong_location_outlined, color: Colors.grey.shade600),
-        title: const Text('Ubicación no real'),
-        subtitle: Text('$coords\nUna versión anterior guardó un punto fijo de El Socorro cuando no había GPS.'),
+        leading: const Icon(Icons.wrong_location_outlined),
+        title: const Text(S.locFakeTitle),
+        subtitle: Text('$coords\n${S.locFakeBody}'),
         isThreeLine: true,
       );
     }
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: const Icon(Icons.location_on),
-      title: const Text('Ubicación registrada'),
-      subtitle: Text(coords),
-    );
-  }
-}
-
-class _InfoSection extends StatelessWidget {
-  const _InfoSection(this.title, this.content);
-
-  final String title;
-  final String content;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 6),
-          Text(content, style: TextStyle(color: Colors.grey.shade700, height: 1.5)),
-        ],
-      ),
-    );
-  }
-}
-
-class _NoDetectionCard extends StatelessWidget {
-  const _NoDetectionCard();
-
-  static const _tips = [
-    'Acerque la cámara a una sola hoja.',
-    'Que la hoja ocupe casi toda la foto.',
-    'Use luz natural, sin sombras ni reflejos.',
-    'Revise otras hojas antes de concluir que la planta está bien.',
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final grey = Colors.grey.shade800;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade100,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.grey.shade300),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Sin detecciones',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: grey)),
-          const SizedBox(height: 4),
-          Text(
-            'El modelo no encontró roya, picudo ni minador con confianza mayor a '
-            '${ModelInfo.confThreshold.toStringAsFixed(2)}.',
-            style: TextStyle(color: grey, height: 1.4),
-          ),
-          const SizedBox(height: 12),
-          Text('Para una foto más útil:', style: TextStyle(fontWeight: FontWeight.w600, color: grey)),
-          for (final tip in _tips)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text('• $tip', style: TextStyle(color: grey, height: 1.4)),
-            ),
-        ],
-      ),
+      leading: const Icon(Icons.location_on_outlined),
+      title: const Text(S.locOk),
+      subtitle: Text(coords, style: monoStyle(13, color: Tokens.ink2)),
     );
   }
 }

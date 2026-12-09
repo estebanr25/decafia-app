@@ -1,20 +1,23 @@
 import 'package:flutter/material.dart';
 
-/// Discreet marker for diagnoses made with the old 4-class model.
+import '../copy/strings.dart';
+import '../theme/app_theme.dart';
+import '../theme/tokens.dart';
+
+/// Discreet marker for analyses made with the old 4-class model.
 class LegacyBadge extends StatelessWidget {
   const LegacyBadge({super.key});
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: 'Diagnóstico hecho con un modelo anterior',
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          border: Border.all(color: Colors.grey.shade500),
-          borderRadius: BorderRadius.circular(4),
+      label: S.legacyBadgeSemantics,
+      child: ExcludeSemantics(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(border: Border.all(color: Tokens.field), borderRadius: BorderRadius.circular(2)),
+          child: Text(S.legacyBadge, style: monoStyle(11, color: Tokens.ink2)),
         ),
-        child: Text('modelo anterior', style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
       ),
     );
   }

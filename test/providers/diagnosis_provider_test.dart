@@ -27,13 +27,9 @@ class FakeAnalyzer implements ImageAnalyzer {
   }
 }
 
-MlSuccess success(List<Detection> detections) => MlSuccess(DetectionResult(
-      detections: detections,
-      imageWidth: 960,
-      imageHeight: 512,
-      preprocessMs: 120,
-      inferenceMs: 1500,
-    ));
+MlSuccess success(List<Detection> detections) => MlSuccess(
+  DetectionResult(detections: detections, imageWidth: 960, imageHeight: 512, preprocessMs: 120, inferenceMs: 1500),
+);
 
 const photo = 'test/fixtures/parity/ROYA_P_A_44.jpg';
 
@@ -67,12 +63,15 @@ void main() {
       DiagnosisProvider(db: db, photos: photos, ml: ml, locationGrace: grace);
 
   test('a successful analysis is saved at once with model metadata and its own photo copy', () async {
-    final provider = make(FakeAnalyzer(success(const [
-      Detection(cls: 0, conf: 0.84, box: Rect.fromLTRB(1, 2, 30, 40)),
-      Detection(cls: 0, conf: 0.66, box: Rect.fromLTRB(100, 2, 130, 40)),
-    ])));
-    final outcome = await provider.analyzeAndSave(photo,
-        location: Future.value(const GeoPoint(6.47, -73.26)));
+    final provider = make(
+      FakeAnalyzer(
+        success(const [
+          Detection(cls: 0, conf: 0.84, box: Rect.fromLTRB(1, 2, 30, 40)),
+          Detection(cls: 0, conf: 0.66, box: Rect.fromLTRB(100, 2, 130, 40)),
+        ]),
+      ),
+    );
+    final outcome = await provider.analyzeAndSave(photo, location: Future.value(const GeoPoint(6.47, -73.26)));
 
     final saved = (outcome as AnalysisSaved).diagnosis;
     expect(saved.id, isNotNull);
@@ -123,9 +122,9 @@ void main() {
   });
 
   test('undo (delete) removes the row and the copied photo', () async {
-    final provider = make(FakeAnalyzer(success(const [
-      Detection(cls: 2, conf: 0.9, box: Rect.fromLTRB(0, 0, 10, 10)),
-    ])));
+    final provider = make(
+      FakeAnalyzer(success(const [Detection(cls: 2, conf: 0.9, box: Rect.fromLTRB(0, 0, 10, 10))])),
+    );
     final saved = (await provider.analyzeAndSave(photo) as AnalysisSaved).diagnosis;
     final file = photos.fileFor(saved.imagePath);
     await provider.deleteDiagnosis(saved);
@@ -145,18 +144,70 @@ void main() {
   });
 
   test('class stats count diagnoses per class and include legacy rows', () async {
-    final provider = make(FakeAnalyzer(success(const [
-      Detection(cls: 0, conf: 0.8, box: Rect.fromLTRB(0, 0, 10, 10)),
-      Detection(cls: 1, conf: 0.7, box: Rect.fromLTRB(20, 0, 30, 10)),
-      Detection(cls: 1, conf: 0.6, box: Rect.fromLTRB(40, 0, 50, 10)),
-    ])));
+    final provider = make(
+      FakeAnalyzer(
+        success(const [
+          Detection(cls: 0, conf: 0.8, box: Rect.fromLTRB(0, 0, 10, 10)),
+          Detection(cls: 1, conf: 0.7, box: Rect.fromLTRB(20, 0, 30, 10)),
+          Detection(cls: 1, conf: 0.6, box: Rect.fromLTRB(40, 0, 50, 10)),
+        ]),
+      ),
+    );
     await provider.analyzeAndSave(photo);
-    await db.insertDiagnosis(Diagnosis(
-        imagePath: '/old/cache.jpg', disease: 'roya', confidence: 0.9, timestamp: DateTime(2026, 4, 1)));
-    await db.insertDiagnosis(Diagnosis(
-        imagePath: '/old/cache2.jpg', disease: 'sano', confidence: 0.9, timestamp: DateTime(2026, 4, 2)));
+    await db.insertDiagnosis(
+      Diagnosis(imagePath: '/old/cache.jpg', disease: 'roya', confidence: 0.9, timestamp: DateTime(2026, 4, 1)),
+    );
+    await db.insertDiagnosis(
+      Diagnosis(imagePath: '/old/cache2.jpg', disease: 'sano', confidence: 0.9, timestamp: DateTime(2026, 4, 2)),
+    );
     await provider.loadHistory();
     expect(provider.classStats, {'roya': 2, 'coco': 1});
     expect(provider.noDetectionCount, 1);
+  });
+
+  test('history delete with undo keeps the photo until committed, and restores the same row', () async {
+    final provider = make(FakeAnalyzer(success(const [Detection(cls: 0, conf: 0.8, box: Rect.fromLTRB(1, 1, 9, 9))])));
+    final saved = (await provider.analyzeAndSave(photo) as AnalysisSaved).diagnosis;
+    final file = photos.fileFor(saved.imagePath);
+
+    await provider.removeWithUndo(saved);
+    expect(provider.history, isEmpty);
+    expect(await db.getDiagnosis(saved.id!), isNull);
+    expect(file.existsSync(), isTrue, reason: 'photo kept during the undo window');
+
+    await provider.undoRemoval(saved);
+    expect(provider.history.single.id, saved.id);
+    expect((await db.getDiagnosis(saved.id!))!.detections.single.cls, 0);
+    await provider.commitRemoval(saved); // restored: must not delete the photo
+    expect(file.existsSync(), isTrue);
+
+    await provider.removeWithUndo(saved);
+    await provider.commitRemoval(saved);
+    expect(file.existsSync(), isFalse);
+  });
+
+  test('start-up sweep removes only photos no row references', () async {
+    final provider = make(FakeAnalyzer(success(const [])));
+    final saved = (await provider.analyzeAndSave(photo) as AnalysisSaved).diagnosis;
+    final orphan = File(p.join(tmp.path, 'docs', PhotoStore.folder, 'orphan.jpg'))..writeAsBytesSync([0xFF, 0xD8]);
+    await provider.sweepOrphanPhotos();
+    expect(orphan.existsSync(), isFalse);
+    expect(photos.fileFor(saved.imagePath).existsSync(), isTrue);
+  });
+
+  test('stats for the last 30 days include "Sin detecciones"', () async {
+    await db.insertDiagnosis(
+      Diagnosis(
+        imagePath: '/old/a.jpg',
+        disease: 'roya',
+        confidence: 0.9,
+        timestamp: DateTime.now().subtract(const Duration(days: 40)),
+      ),
+    );
+    final provider = make(FakeAnalyzer(success(const [])));
+    await provider.loadHistory();
+    await provider.analyzeAndSave(photo);
+    final stats = provider.statsSince(DateTime.now().subtract(const Duration(days: 30)));
+    expect(stats, {'roya': 0, 'coco': 0, 'minador': 0, kNoDetection: 1});
   });
 }

@@ -35,9 +35,9 @@ class DiagnosisProvider extends ChangeNotifier {
     PhotoStore? photos,
     ImageAnalyzer? ml,
     this.locationGrace = const Duration(milliseconds: 1500),
-  })  : _db = db ?? DatabaseService.instance,
-        _photos = photos ?? PhotoStore.instance,
-        _ml = ml ?? MlService.instance;
+  }) : _db = db ?? DatabaseService.instance,
+       _photos = photos ?? PhotoStore.instance,
+       _ml = ml ?? MlService.instance;
 
   final DatabaseService _db;
   final PhotoStore _photos;
@@ -88,10 +88,13 @@ class DiagnosisProvider extends ChangeNotifier {
           GeoPoint? fix;
           var fixPending = false;
           if (location != null) {
-            fix = await location.timeout(locationGrace, onTimeout: () {
-              fixPending = true;
-              return null;
-            });
+            fix = await location.timeout(
+              locationGrace,
+              onTimeout: () {
+                fixPending = true;
+                return null;
+              },
+            );
           }
           final storedPath = await _photos.import(sourcePath);
           final draft = Diagnosis.fromResult(
@@ -133,6 +136,58 @@ class DiagnosisProvider extends ChangeNotifier {
       if (d.id == id) return d;
     }
     return null;
+  }
+
+  /// Removes the row but keeps its photo until [commitRemoval], so the
+  /// history list can offer "Deshacer".
+  Future<void> removeWithUndo(Diagnosis d) async {
+    if (d.id == null) return;
+    await _db.deleteDiagnosis(d.id!);
+    _history.removeWhere((x) => x.id == d.id);
+    notifyListeners();
+  }
+
+  /// Puts back a row removed with [removeWithUndo] (same id and photo).
+  Future<void> undoRemoval(Diagnosis d) async {
+    if (d.id == null || byId(d.id!) != null) return;
+    await _db.restoreDiagnosis(d);
+    _history
+      ..add(d)
+      ..sort((a, b) {
+        final t = b.timestamp.compareTo(a.timestamp);
+        return t != 0 ? t : (b.id ?? 0).compareTo(a.id ?? 0);
+      });
+    notifyListeners();
+  }
+
+  /// Deletes the photo of a row removed with [removeWithUndo], unless it
+  /// was restored meanwhile.
+  Future<void> commitRemoval(Diagnosis d) async {
+    if (d.id != null && byId(d.id!) != null) return;
+    await _photos.deleteIfOwned(d.imagePath);
+  }
+
+  /// Start-up clean-up of photos whose undo window was interrupted.
+  Future<void> sweepOrphanPhotos() async {
+    final removed = await _photos.sweepOrphans({for (final d in _history) d.imagePath});
+    if (removed > 0) appLog('PHOTOS', 'removed $removed orphan photo(s)');
+  }
+
+  /// Number of saved analyses since [since] where each class was detected,
+  /// plus "Sin detecciones" under [kNoDetection].
+  Map<String, int> statsSince(DateTime since) {
+    final stats = <String, int>{for (final k in ModelInfo.classKeys) k: 0, kNoDetection: 0};
+    for (final d in _history) {
+      if (d.timestamp.isBefore(since)) continue;
+      if (d.isNoDetection) {
+        stats[kNoDetection] = stats[kNoDetection]! + 1;
+      } else {
+        for (final k in d.countsByClass.keys) {
+          stats[k] = (stats[k] ?? 0) + 1;
+        }
+      }
+    }
+    return stats;
   }
 
   /// Deletes the row and the photo the app copied for it.

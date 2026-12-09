@@ -12,9 +12,7 @@ import '../models/diagnosis.dart';
 ///         inferenceMs, appVersion. Rows migrated from v1 get
 ///         modelId = 'legacy_v0' (they come from the old 4-class model).
 class DatabaseService {
-  DatabaseService({DatabaseFactory? factory, String? path})
-      : _factory = factory,
-        _path = path;
+  DatabaseService({DatabaseFactory? factory, String? path}) : _factory = factory, _path = path;
 
   static final DatabaseService instance = DatabaseService();
 
@@ -93,6 +91,12 @@ class DatabaseService {
     return db.insert(table, map);
   }
 
+  /// Re-inserts a row with its original id (undo of a delete).
+  Future<void> restoreDiagnosis(Diagnosis d) async {
+    final db = await database;
+    await db.insert(table, d.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
   Future<List<Diagnosis>> getAllDiagnoses() async {
     final db = await database;
     final rows = await db.query(table, orderBy: 'timestamp DESC, id DESC');
@@ -117,8 +121,7 @@ class DatabaseService {
 
   Future<int> updateLocation(int id, double latitude, double longitude) async {
     final db = await database;
-    return db.update(table, {'latitude': latitude, 'longitude': longitude},
-        where: 'id = ?', whereArgs: [id]);
+    return db.update(table, {'latitude': latitude, 'longitude': longitude}, where: 'id = ?', whereArgs: [id]);
   }
 
   Future<void> clearAll() async {
@@ -129,9 +132,10 @@ class DatabaseService {
   Future<int> countFallbackCoordinateRows() async {
     final db = await database;
     final rows = await db.rawQuery(
-        'SELECT COUNT(*) AS cnt FROM $table '
-        'WHERE ABS(latitude - ?) < 0.0001 AND ABS(longitude - ?) < 0.0001',
-        [kLegacyFallbackLat, kLegacyFallbackLon]);
+      'SELECT COUNT(*) AS cnt FROM $table '
+      'WHERE ABS(latitude - ?) < 0.0001 AND ABS(longitude - ?) < 0.0001',
+      [kLegacyFallbackLat, kLegacyFallbackLon],
+    );
     return (rows.first['cnt'] as int?) ?? 0;
   }
 }

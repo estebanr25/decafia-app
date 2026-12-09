@@ -1,25 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 
+import '../copy/strings.dart';
 import '../services/location_service.dart';
 
 /// In-app explanation shown before the first system location prompt.
 Future<bool> showLocationRationale(BuildContext context) async {
   final allow = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      icon: const Icon(Icons.location_on_outlined),
-      title: const Text('¿Guardar la ubicación de cada análisis?'),
-      content: const Text(
-        'Así podrá ver en el mapa dónde aparece cada problema en su finca. '
-        'La ubicación se guarda solo en su teléfono. '
-        'Puede usar la app sin ubicación.',
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Ahora no')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Continuar')),
-      ],
-    ),
+    builder:
+        (ctx) => AlertDialog(
+          icon: const Icon(Icons.location_on_outlined),
+          title: const Text(S.locRationaleTitle),
+          content: const Text(S.locRationaleBody),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text(S.locRationaleNo)),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text(S.locRationaleYes)),
+          ],
+        ),
   );
   await LocationService.markRationaleShown();
   return allow == true;
@@ -43,9 +41,7 @@ Future<bool> locationAllowedOnRequest(BuildContext context) async {
       return true;
     case LocationAccess.serviceDisabled:
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Active la ubicación (GPS) del teléfono.')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(S.locGpsOff)));
       }
       return false;
     case LocationAccess.deniedForever:
@@ -60,23 +56,21 @@ Future<bool> locationAllowedOnRequest(BuildContext context) async {
 }
 
 Future<void> _showOpenSettings(BuildContext context) => showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
+  context: context,
+  builder:
+      (ctx) => AlertDialog(
         icon: const Icon(Icons.location_off_outlined),
-        title: const Text('Ubicación desactivada para DECAF IA'),
-        content: const Text(
-          'Para usarla, actívela en los ajustes del teléfono: '
-          'Aplicaciones › DECAF IA › Permisos › Ubicación.',
-        ),
+        title: const Text(S.locBlockedTitle),
+        content: const Text(S.locBlockedBody),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text(S.cancel)),
           FilledButton(
             onPressed: () {
               Navigator.pop(ctx);
               openAppSettings();
             },
-            child: const Text('Abrir ajustes'),
+            child: const Text(S.locBlockedOpen),
           ),
         ],
       ),
-    );
+);

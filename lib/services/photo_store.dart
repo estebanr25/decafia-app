@@ -36,8 +36,7 @@ class PhotoStore {
 
   /// File for a stored path: relative paths live under the documents
   /// directory; absolute paths are legacy rows and are returned unchanged.
-  File fileFor(String storedPath) =>
-      p.isAbsolute(storedPath) ? File(storedPath) : File(p.join(_base.path, storedPath));
+  File fileFor(String storedPath) => p.isAbsolute(storedPath) ? File(storedPath) : File(p.join(_base.path, storedPath));
 
   /// Copies [sourcePath] into the photo folder and returns the stored path.
   Future<String> import(String sourcePath) async {
@@ -46,10 +45,30 @@ class PhotoStore {
     final jpeg = isJpeg(bytes) ? bytes : await compute(_toJpeg, bytes);
     final dir = Directory(p.join(_base.path, folder));
     await dir.create(recursive: true);
-    final name = '${DateTime.now().millisecondsSinceEpoch}_'
+    final name =
+        '${DateTime.now().millisecondsSinceEpoch}_'
         '${_random.nextInt(1 << 32).toRadixString(16).padLeft(8, '0')}.jpg';
     await File(p.join(dir.path, name)).writeAsBytes(jpeg, flush: true);
     return p.join(folder, name);
+  }
+
+  /// Deletes photos in the app folder that no saved row references (left by
+  /// a delete whose undo window was cut short by closing the app). Only call
+  /// when no analysis is in flight, e.g. at start-up.
+  Future<int> sweepOrphans(Set<String> referenced) async {
+    await init();
+    final dir = Directory(p.join(_base.path, folder));
+    if (!await dir.exists()) return 0;
+    var removed = 0;
+    await for (final entity in dir.list()) {
+      if (entity is! File) continue;
+      final stored = p.join(folder, p.basename(entity.path));
+      if (!referenced.contains(stored)) {
+        await entity.delete();
+        removed++;
+      }
+    }
+    return removed;
   }
 
   /// Deletes the photo only if this store created it (relative path inside
@@ -60,8 +79,7 @@ class PhotoStore {
     if (await file.exists()) await file.delete();
   }
 
-  static bool isJpeg(Uint8List bytes) =>
-      bytes.length > 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
+  static bool isJpeg(Uint8List bytes) => bytes.length > 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
 }
 
 Uint8List _toJpeg(Uint8List bytes) {

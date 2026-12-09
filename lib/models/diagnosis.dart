@@ -14,6 +14,11 @@ const double kLegacyFallbackLon = -73.215445;
 /// Disease keys that are not detections of a class.
 const String kNoDetection = 'no_detection';
 
+/// Value the old 4-class model stored for its "healthy" output. Matched only
+/// to show those rows as "Sin detecciones"; never displayed. (Allow-listed in
+/// test/copy/forbidden_terms_test.dart.)
+const String kLegacyHealthyKey = 'sano';
+
 /// One saved analysis.
 class Diagnosis {
   const Diagnosis({
@@ -69,7 +74,7 @@ class Diagnosis {
   final String imagePath;
 
   /// Top class key, [kNoDetection], or a legacy value of the old model
-  /// (including `'sano'`, which is not a class of the current model).
+  /// (including [kLegacyHealthyKey], which is not a class of the current model).
   final String disease;
 
   /// Confidence of the top detection (0 when there is none).
@@ -90,15 +95,15 @@ class Diagnosis {
 
   bool get isLegacy => modelId == kLegacyModelId;
 
-  /// "Sin detecciones": the model ran and found nothing. Legacy `'sano'`
+  /// "Sin detecciones": the model ran and found nothing. Legacy "healthy"
   /// rows are treated the same way (healthy is not a model output).
   bool get isNoDetection =>
-      isLegacy ? (disease == kNoDetection || disease == 'sano') : detections.isEmpty;
+      isLegacy ? (disease == kNoDetection || disease == kLegacyHealthyKey) : detections.isEmpty;
 
   bool get hasLocation => latitude != null && longitude != null;
 
   /// Key used to look up names, colours and icons: [kNoDetection] for any
-  /// "nothing found" result (including legacy `'sano'`), else [disease].
+  /// "nothing found" result (including legacy "healthy"), else [disease].
   String get displayKey => isNoDetection ? kNoDetection : disease;
 
   /// True for rows carrying the old El Socorro fallback instead of a real fix.

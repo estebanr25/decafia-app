@@ -1,17 +1,23 @@
 import 'package:flutter/material.dart';
-import '../app_info.dart';
-import '../widgets/legacy_badge.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+
+import '../app_info.dart';
+import '../content/leaf_classes.dart';
+import '../copy/strings.dart';
 import '../models/diagnosis.dart';
 import '../providers/diagnosis_provider.dart';
 import '../services/location_service.dart';
-import '../utils/disease_data.dart';
+import '../theme/app_theme.dart';
+import '../theme/tokens.dart';
+import '../widgets/common.dart';
+import '../widgets/legacy_badge.dart';
+import '../widgets/links.dart';
 import '../widgets/location_permission.dart';
 import 'result_screen.dart';
 
-// Colombia center — shown on first load before any diagnosis markers
+// Colombia, before there is any analysis with a location.
 const LatLng _kDefaultCenter = LatLng(4.5709, -74.2973);
 const double _kDefaultZoom = 6;
 const double _kDiagnosisZoom = 12;
@@ -25,167 +31,131 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   final MapController _mapController = MapController();
-  LatLng? _currentPosition;
-  bool _loadingPosition = false;
+  LatLng? _me;
+  bool _locating = false;
+  bool _offline = false;
 
   @override
   void initState() {
     super.initState();
-    // Show the user's position only if location is already allowed: this tab
-    // is built at app start, so it must never trigger a permission prompt.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadCurrentPosition());
+    // This tab is built at app start, so it must never trigger a permission
+    // prompt: it only shows the position if location is already allowed.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _locate());
   }
 
-  // ── Location ───────────────────────────────────────────────────────────────
-
-  Future<void> _loadCurrentPosition() async {
-    if (_loadingPosition) return;
-    setState(() => _loadingPosition = true);
+  Future<void> _locate() async {
+    if (_locating) return;
+    setState(() => _locating = true);
     final pos = await LocationService.currentPosition(timeout: const Duration(seconds: 10));
     if (!mounted) return;
     setState(() {
-      _loadingPosition = false;
-      if (pos != null) _currentPosition = LatLng(pos.latitude, pos.longitude);
+      _locating = false;
+      if (pos != null) _me = LatLng(pos.latitude, pos.longitude);
     });
   }
 
   Future<void> _centerOnMe() async {
-    if (_currentPosition == null) {
+    if (_me == null) {
       if (!await locationAllowedOnRequest(context)) return;
-      await _loadCurrentPosition();
+      await _locate();
     }
-    if (_currentPosition != null && mounted) {
-      _mapController.move(_currentPosition!, 14);
-    }
+    if (_me != null && mounted) _mapController.move(_me!, 15);
   }
 
-  // ── Map fit ────────────────────────────────────────────────────────────────
-
-  void _fitBounds(List<Diagnosis> points) {
+  void _fit(List<Diagnosis> points) {
     if (points.isEmpty) return;
-    double minLat = points.first.latitude!;
-    double maxLat = points.first.latitude!;
-    double minLng = points.first.longitude!;
-    double maxLng = points.first.longitude!;
-    for (final d in points) {
-      if (d.latitude! < minLat) minLat = d.latitude!;
-      if (d.latitude! > maxLat) maxLat = d.latitude!;
-      if (d.longitude! < minLng) minLng = d.longitude!;
-      if (d.longitude! > maxLng) maxLng = d.longitude!;
+    if (points.length == 1) {
+      _mapController.move(LatLng(points.first.latitude!, points.first.longitude!), 15);
+      return;
     }
     _mapController.fitCamera(
-      CameraFit.bounds(
-        bounds: LatLngBounds(
-          LatLng(minLat, minLng),
-          LatLng(maxLat, maxLng),
-        ),
-        padding: const EdgeInsets.all(48),
+      CameraFit.coordinates(
+        coordinates: [for (final d in points) LatLng(d.latitude!, d.longitude!)],
+        padding: const EdgeInsets.fromLTRB(48, 48, 48, 140),
+        maxZoom: 17,
       ),
     );
   }
 
-  // ── Bottom sheet ───────────────────────────────────────────────────────────
-
-  void _showDiagnosisSheet(BuildContext context, Diagnosis d) {
-    final key = d.displayKey;
-    final info = kDiseaseInfo[key];
-    final color = diseaseColor(key);
-    final name = info?['nameEs'] ?? key;
-
-    showModalBottomSheet(
+  void _showSheet(Diagnosis d) {
+    final tt = Theme.of(context).textTheme;
+    final best = d.maxConfByClass;
+    final keys = best.keys.toList()..sort((a, b) => best[b]!.compareTo(best[a]!));
+    showModalBottomSheet<void>(
       context: context,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
-      builder: (_) => Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(diseaseIcon(key), color: color),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(name,
-                      style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: color)),
-                ),
-                if (!d.isNoDetection)
-                  Text(d.confidence.toStringAsFixed(2),
-                      style: TextStyle(
-                          color: color, fontWeight: FontWeight.bold)),
-                if (d.isLegacy) ...[
-                  const SizedBox(width: 8),
-                  const LegacyBadge(),
+      builder:
+          (ctx) => SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Tokens.s4, 0, Tokens.s4, Tokens.s4),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      if (!d.isNoDetection) ...[
+                        for (final k in keys) ...[ClassSwatch(k, size: 14), const SizedBox(width: 4)],
+                      ],
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          d.isNoDetection ? S.noneName : keys.map(className).join(' · '),
+                          style: tt.titleLarge,
+                        ),
+                      ),
+                      if (!d.isNoDetection) Text(fmtConf(d.confidence), style: monoStyle(17)),
+                      if (d.isLegacy) ...[const SizedBox(width: Tokens.s2), const LegacyBadge()],
+                    ],
+                  ),
+                  const SizedBox(height: Tokens.s2),
+                  Text(
+                    '${d.latitude!.toStringAsFixed(5)}, ${d.longitude!.toStringAsFixed(5)}',
+                    style: monoStyle(13, color: Tokens.ink2),
+                  ),
+                  if (d.hasLegacyFallbackLocation)
+                    Padding(
+                      padding: const EdgeInsets.only(top: Tokens.s1),
+                      child: Text(S.mapFake, style: tt.bodyMedium?.copyWith(color: Tokens.ink2)),
+                    ),
+                  const SizedBox(height: Tokens.s4),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => ResultScreen(diagnosis: d)));
+                      },
+                      child: const Text(S.mapDetail),
+                    ),
+                  ),
                 ],
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '${d.latitude!.toStringAsFixed(5)}, '
-              '${d.longitude!.toStringAsFixed(5)}',
-              style: TextStyle(color: Colors.grey.shade700),
-            ),
-            if (d.hasLegacyFallbackLocation)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  'Ubicación no real: punto fijo que guardaba una versión anterior sin GPS.',
-                  style: TextStyle(color: Colors.grey.shade700),
-                ),
-              ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => ResultScreen(diagnosis: d)),
-                  );
-                },
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: color,
-                    foregroundColor: Colors.white),
-                child: const Text('Ver detalle'),
               ),
             ),
-          ],
-        ),
-      ),
+          ),
     );
   }
-
-  // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<DiagnosisProvider>();
-    final withLocation = provider.historyWithLocation;
-
-    // Determine initial map center: first diagnosis marker, or current GPS,
-    // or default El Socorro
-    final initialCenter = withLocation.isNotEmpty
-        ? LatLng(withLocation.first.latitude!, withLocation.first.longitude!)
-        : _currentPosition ?? _kDefaultCenter;
-    final initialZoom =
-        withLocation.isNotEmpty ? _kDiagnosisZoom : _kDefaultZoom;
+    final points = provider.historyWithLocation;
+    final tt = Theme.of(context).textTheme;
+    final center = points.isNotEmpty ? LatLng(points.first.latitude!, points.first.longitude!) : _me ?? _kDefaultCenter;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Mapa'),
+        title: const Text(S.mapTitle),
         actions: [
-          if (withLocation.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.fit_screen),
-              tooltip: 'Ajustar vista',
-              onPressed: () => _fitBounds(withLocation),
-            ),
+          if (points.isNotEmpty)
+            IconButton(tooltip: S.mapFit, icon: const Icon(Icons.fit_screen_outlined), onPressed: () => _fit(points)),
+          IconButton(
+            tooltip: S.mapMe,
+            onPressed: _centerOnMe,
+            icon:
+                _locating
+                    ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.my_location),
+          ),
         ],
       ),
       body: Stack(
@@ -193,236 +163,160 @@ class _MapScreenState extends State<MapScreen> {
           FlutterMap(
             mapController: _mapController,
             options: MapOptions(
-              initialCenter: initialCenter,
-              initialZoom: initialZoom,
+              initialCenter: center,
+              initialZoom: points.isNotEmpty ? _kDiagnosisZoom : _kDefaultZoom,
+              backgroundColor: Tokens.paper2,
             ),
             children: [
               TileLayer(
-                urlTemplate:
-                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                 userAgentPackageName: kApplicationId,
+                errorTileCallback: (_, __, ___) {
+                  if (!_offline && mounted) setState(() => _offline = true);
+                },
               ),
-
-              // ── Blue dot — current GPS position ────────────────────
-              if (_currentPosition != null)
+              if (_me != null)
                 MarkerLayer(
                   markers: [
                     Marker(
-                      point: _currentPosition!,
-                      width: 20,
-                      height: 20,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1976D2),
-                          shape: BoxShape.circle,
-                          border:
-                              Border.all(color: Colors.white, width: 2.5),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF1976D2).withAlpha(120),
-                              blurRadius: 8,
-                              spreadRadius: 2,
-                            ),
-                          ],
+                      point: _me!,
+                      width: 22,
+                      height: 22,
+                      child: Semantics(
+                        label: S.mapMe,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Tokens.primary,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Tokens.white, width: 3),
+                          ),
                         ),
                       ),
                     ),
                   ],
                 ),
-
-              // ── Diagnosis markers ──────────────────────────────────
               MarkerLayer(
-                markers: withLocation.map((d) {
-                  final key = d.displayKey;
-                  // Rows with the legacy fallback point are drawn faded.
-                  final color = d.hasLegacyFallbackLocation
-                      ? diseaseColor(key).withAlpha(110)
-                      : diseaseColor(key);
-                  return Marker(
-                    point: LatLng(d.latitude!, d.longitude!),
-                    width: 40,
-                    height: 40,
-                    child: GestureDetector(
-                      onTap: () => _showDiagnosisSheet(context, d),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: color,
-                          shape: BoxShape.circle,
-                          border:
-                              Border.all(color: Colors.white, width: 2),
-                          boxShadow: [
-                            BoxShadow(
-                              color: color.withAlpha(120),
-                              blurRadius: 6,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: Icon(
-                          d.hasLegacyFallbackLocation
-                              ? Icons.question_mark
-                              : diseaseIcon(key),
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                      ),
+                markers: [
+                  for (final d in points)
+                    Marker(
+                      point: LatLng(d.latitude!, d.longitude!),
+                      width: Tokens.touch,
+                      height: Tokens.touch,
+                      child: _Pin(diagnosis: d, onTap: () => _showSheet(d)),
                     ),
-                  );
-                }).toList(),
+                ],
+              ),
+              RichAttributionWidget(
+                alignment: AttributionAlignment.bottomLeft,
+                showFlutterMapAttribution: false,
+                attributions: [
+                  TextSourceAttribution(
+                    '© OpenStreetMap',
+                    onTap: () => openExternal('https://www.openstreetmap.org/copyright'),
+                  ),
+                ],
               ),
             ],
           ),
-
-          // ── Empty state overlay ────────────────────────────────────
-          if (withLocation.isEmpty)
-            Center(
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: const [
-                    BoxShadow(
-                        color: Colors.black26,
-                        blurRadius: 8,
-                        offset: Offset(0, 2))
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.location_off,
-                        size: 48, color: Colors.grey.shade400),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Sin diagnósticos con ubicación',
-                      style: TextStyle(
-                          color: Colors.grey.shade700,
-                          fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Activa el GPS al realizar diagnósticos\n'
-                      'para ver los puntos en el mapa.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          color: Colors.grey.shade500, fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-          // ── Legend ────────────────────────────────────────────────
-          Positioned(
-            bottom: 80,
-            left: 12,
-            child: _Legend(
-              noLocationCount: provider.noLocationCount,
-            ),
-          ),
-
-          // ── Loading indicator ──────────────────────────────────────
-          if (_loadingPosition)
+          if (_offline)
             Positioned(
-              top: 12,
+              top: 0,
               left: 0,
               right: 0,
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: const [
-                      BoxShadow(
-                          color: Colors.black26,
-                          blurRadius: 6,
-                          offset: Offset(0, 2))
-                    ],
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2)),
-                      SizedBox(width: 8),
-                      Text('Obteniendo ubicación...',
-                          style: TextStyle(fontSize: 12)),
-                    ],
-                  ),
+              child: Material(
+                color: Tokens.ink,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Tokens.s4, vertical: Tokens.s3),
+                  child: Text(S.mapOffline, style: tt.bodyMedium?.copyWith(color: Tokens.paper)),
                 ),
               ),
             ),
+          if (points.isEmpty)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(Tokens.s5),
+                child: Panel(
+                  child: EmptyState(icon: Icons.location_off_outlined, title: S.mapEmptyTitle, body: S.mapEmptyBody),
+                ),
+              ),
+            ),
+          if (points.isNotEmpty) const Positioned(top: Tokens.s3, right: Tokens.s3, child: _Legend()),
         ],
       ),
+    );
+  }
+}
 
-      // ── "Mi ubicación" FAB ─────────────────────────────────────────────
-      floatingActionButton: FloatingActionButton(
-        onPressed: _centerOnMe,
-        backgroundColor: const Color(0xFF1976D2),
-        foregroundColor: Colors.white,
-        tooltip: 'Mi ubicación',
-        child: _loadingPosition
-            ? const SizedBox(
-                width: 22,
-                height: 22,
-                child:
-                    CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
-              )
-            : const Icon(Icons.my_location),
+/// Square pin in the class colour (multi-class: strongest class); "Sin
+/// detecciones" in ink; legacy fallback points faded with a "?".
+class _Pin extends StatelessWidget {
+  const _Pin({required this.diagnosis, required this.onTap});
+
+  final Diagnosis diagnosis;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = diagnosis;
+    final key = d.displayKey;
+    final fake = d.hasLegacyFallbackLocation;
+    final c = leafClass(key);
+    final fill = c?.color ?? Tokens.ink2;
+    final label = d.isNoDetection ? S.noneName : className(key);
+    return Semantics(
+      button: true,
+      label: fake ? '$label. ${S.mapFake}' : label,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Center(
+          child: Opacity(
+            opacity: fake ? 0.5 : 1,
+            child: Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: fill,
+                borderRadius: BorderRadius.circular(Tokens.radius),
+                border: Border.all(color: Tokens.white, width: 2),
+                boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 3, offset: Offset(0, 1))],
+              ),
+              alignment: Alignment.center,
+              child: fake ? Icon(Icons.question_mark, size: 14, color: c?.onColor ?? Tokens.white) : null,
+            ),
+          ),
+        ),
       ),
     );
   }
 }
 
 class _Legend extends StatelessWidget {
-  final int noLocationCount;
-
-  const _Legend({required this.noLocationCount});
+  const _Legend();
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      elevation: 4,
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ...kDiseaseInfo.entries
-                .where((e) => kDiseaseLabels.contains(e.key))
-                .map((e) {
-              final color = diseaseColor(e.key);
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                          color: color, shape: BoxShape.circle)),
-                  const SizedBox(width: 4),
-                  Text(e.value['nameEs']!,
-                      style: const TextStyle(fontSize: 10)),
-                  const SizedBox(height: 2),
-                ],
-              );
-            }),
-            if (noLocationCount > 0) ...[
-              const SizedBox(height: 4),
-              Text(
-                '$noLocationCount sin ubicación GPS',
-                style: TextStyle(
-                    fontSize: 9, color: Colors.grey.shade500),
-              ),
-            ],
-          ],
-        ),
+    final tt = Theme.of(context).textTheme;
+    Widget row(Widget swatch, String name) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [swatch, const SizedBox(width: 6), Text(name, style: tt.bodySmall)],
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Tokens.s2, vertical: Tokens.s1),
+      decoration: BoxDecoration(
+        color: Tokens.white.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(Tokens.radius),
+        border: Border.all(color: Tokens.rule),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final c in kLeafClasses) row(ClassSwatch(c.key), c.name),
+          row(Container(width: 12, height: 12, color: Tokens.ink2), S.noneName),
+        ],
       ),
     );
   }

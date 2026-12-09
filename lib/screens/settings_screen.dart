@@ -1,194 +1,145 @@
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 import 'package:provider/provider.dart';
-import '../providers/diagnosis_provider.dart';
-import '../app_info.dart';
-import '../ml/model_info.dart';
-import '../services/ml_service.dart';
 
-class SettingsScreen extends StatelessWidget {
+import '../app_info.dart';
+import '../copy/strings.dart';
+import '../ml/model_info.dart';
+import '../providers/diagnosis_provider.dart';
+import '../services/location_service.dart';
+import '../services/ml_service.dart';
+import '../theme/app_theme.dart';
+import '../theme/tokens.dart';
+import '../widgets/common.dart';
+import '../widgets/location_permission.dart';
+import 'about_screen.dart';
+
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObserver {
+  LocationAccess? _access;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refreshAccess();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Back from the system settings: the permission may have changed.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshAccess();
+  }
+
+  Future<void> _refreshAccess() async {
+    final a = await LocationService.access();
+    if (mounted) setState(() => _access = a);
+  }
+
+  Future<void> _activateLocation() async {
+    if (_access == LocationAccess.deniedForever) {
+      await openAppSettings();
+      return;
+    }
+    await locationAllowedOnRequest(context);
+    await _refreshAccess();
+  }
+
+  Future<void> _clear(DiagnosisProvider provider) async {
+    final n = provider.history.length;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text(S.historyClearTitle),
+            content: Text(S.historyClearBody(n)),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text(S.cancel)),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: Tokens.danger),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text(S.historyClearConfirm),
+              ),
+            ],
+          ),
+    );
+    if (ok != true) return;
+    await provider.clearHistory();
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(S.historyCleared)));
+  }
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<DiagnosisProvider>();
     final count = provider.history.length;
     final ml = MlService.instance;
-    final failure = ml.initFailure;
-    final (modelIcon, modelColor, modelStatus) = failure != null
-        ? (Icons.error_outline, Colors.red.shade700,
-            'No disponible en esta instalación. Reinstale la aplicación.')
-        : ml.isModelLoaded
-            ? (Icons.check_circle, const Color(0xFF2E7D32), 'Listo en este teléfono')
-            : (Icons.schedule, Colors.grey.shade700, 'Se carga en el primer análisis');
+    final (modelIcon, modelStatus) =
+        ml.initFailure != null
+            ? (Icons.error_outline, S.settingsModelMissing)
+            : ml.isModelLoaded
+            ? (Icons.check_circle_outline, S.settingsModelReady)
+            : (Icons.schedule, S.settingsModelPending);
+    final (locStatus, canActivate) = switch (_access) {
+      LocationAccess.granted => (S.settingsLocOn, false),
+      LocationAccess.serviceDisabled => (S.settingsLocGps, false),
+      LocationAccess.denied || LocationAccess.deniedForever => (S.settingsLocOff, true),
+      null => ('', false),
+    };
+
+    Widget section(String t) =>
+        Padding(padding: const EdgeInsets.fromLTRB(Tokens.s4, Tokens.s5, Tokens.s4, Tokens.s1), child: Eyebrow(t));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Ajustes')),
+      appBar: AppBar(title: const Text(S.settingsTitle)),
       body: ListView(
         children: [
-          // ── App info ────────────────────────────────────────────────
-          const _SectionHeader('Aplicación'),
-          const _InfoTile(
-            icon: Icons.info_outline,
-            title: 'DECAF IA',
-            subtitle: 'Detección de Enfermedades en el Café con Inteligencia Artificial · v$kAppVersion',
-          ),
-          _InfoTile(
-            icon: modelIcon,
-            iconColor: modelColor,
-            title: 'Modelo ${ModelInfo.id}',
-            subtitle: '$modelStatus\nSHA-256 ${ModelInfo.sha256.substring(0, 12)}…',
-          ),
-
-          // ── Data ───────────────────────────────────────────────────
-          const _SectionHeader('Datos'),
+          section(S.settingsModel),
           ListTile(
-            leading: const Icon(Icons.history),
-            title: const Text('Diagnósticos guardados'),
-            trailing: Text(
-              '$count',
-              style: const TextStyle(
-                  fontSize: 18, fontWeight: FontWeight.bold),
-            ),
+            leading: Icon(modelIcon, color: ml.initFailure != null ? Tokens.danger : Tokens.ink2),
+            title: Text(ModelInfo.id, style: monoStyle(15)),
+            subtitle: Text(modelStatus),
           ),
+          section(S.settingsLocation),
           ListTile(
-            leading:
-                const Icon(Icons.delete_forever, color: Colors.red),
-            title: const Text('Limpiar historial',
-                style: TextStyle(color: Colors.red)),
-            onTap: count == 0
-                ? null
-                : () async {
-                    final confirm = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('Limpiar historial'),
-                        content: Text(
-                            '¿Eliminar los $count diagnósticos guardados? Esta acción no se puede deshacer.'),
-                        actions: [
-                          TextButton(
-                              onPressed: () =>
-                                  Navigator.pop(ctx, false),
-                              child: const Text('Cancelar')),
-                          TextButton(
-                            onPressed: () =>
-                                Navigator.pop(ctx, true),
-                            child: const Text('Eliminar',
-                                style:
-                                    TextStyle(color: Colors.red)),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (confirm == true && context.mounted) {
-                      await context
-                          .read<DiagnosisProvider>()
-                          .clearHistory();
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('Historial eliminado')),
-                        );
-                      }
-                    }
-                  },
+            leading: const Icon(Icons.location_on_outlined),
+            title: const Text(S.settingsLocation),
+            subtitle: Text(locStatus),
+            trailing:
+                canActivate ? TextButton(onPressed: _activateLocation, child: const Text(S.settingsLocActivate)) : null,
           ),
-
-          // ── Enfermedades ───────────────────────────────────────────
-          const _SectionHeader('Enfermedades detectadas'),
-          const _DiseaseReference(),
-
-          // ── About ──────────────────────────────────────────────────
-          const _SectionHeader('Acerca de'),
-          const ListTile(
-            leading: Icon(Icons.school),
-            title: Text('Proyecto académico'),
-            subtitle: Text(
-                'Desarrollado como proyecto de investigación en '
-                'detección temprana de enfermedades del café.'),
+          section(S.settingsData),
+          ListTile(leading: const Icon(Icons.photo_library_outlined), title: Text(S.settingsSaved(count))),
+          ListTile(
+            enabled: count > 0,
+            leading: Icon(Icons.delete_outline, color: count > 0 ? Tokens.danger : null),
+            title: Text(S.settingsClear, style: TextStyle(color: count > 0 ? Tokens.danger : null)),
+            onTap: count > 0 ? () => _clear(provider) : null,
           ),
-          const ListTile(
-            leading: Icon(Icons.coffee),
-            title: Text('Cultivos objetivo'),
-            subtitle: Text(
-                'Coffea arabica · Variedades Colombia, Castillo, '
-                'Caturra · Zonas cafeteras de Colombia'),
+          const Divider(),
+          ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: const Text(S.settingsAbout),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AboutScreen())),
           ),
-          const SizedBox(height: 32),
+          Padding(
+            padding: const EdgeInsets.all(Tokens.s4),
+            child: Text(S.aboutVersion(kAppVersion), style: monoStyle(12, color: Tokens.ink2)),
+          ),
         ],
       ),
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  final String title;
-  const _SectionHeader(this.title);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
-      child: Text(
-        title.toUpperCase(),
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.bold,
-          letterSpacing: 1.2,
-          color: Theme.of(context).colorScheme.primary,
-        ),
-      ),
-    );
-  }
-}
-
-class _InfoTile extends StatelessWidget {
-  final IconData icon;
-  final Color? iconColor;
-  final String title;
-  final String subtitle;
-
-  const _InfoTile({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    this.iconColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      leading: Icon(icon,
-          color: iconColor ?? Theme.of(context).colorScheme.primary),
-      title: Text(title),
-      subtitle: Text(subtitle),
-    );
-  }
-}
-
-class _DiseaseReference extends StatelessWidget {
-  const _DiseaseReference();
-
-  @override
-  Widget build(BuildContext context) {
-    const diseases = [
-      ('Planta Sana', 'Sin síntomas de enfermedad · Sin riesgo'),
-      ('Roya del Cafeto', 'Hemileia vastatrix · Riesgo alto'),
-      ('Cochinilla (Coco)', 'Coccinellidae · Riesgo medio'),
-      ('Minador de la Hoja', 'Leucoptera coffeella · Riesgo medio'),
-    ];
-
-    return Column(
-      children: diseases
-          .map((d) => ListTile(
-                dense: true,
-                leading: const Icon(Icons.local_florist,
-                    size: 18, color: Color(0xFF0F4C2A)),
-                title: Text(d.$1,
-                    style: const TextStyle(fontWeight: FontWeight.w500)),
-                subtitle: Text(d.$2,
-                    style: const TextStyle(fontSize: 12)),
-              ))
-          .toList(),
     );
   }
 }

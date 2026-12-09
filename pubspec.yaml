@@ -1,5 +1,5 @@
 name: decafia_app
-description: DECAFIA — Detección de enfermedades del café con IA
+description: DECAF IA — Detección de Enfermedades en el Café con Inteligencia Artificial
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -10,6 +10,9 @@ environment:
 
 dependencies:
   flutter:
+    sdk: flutter
+  # Spanish strings for system widgets (back tooltip, text selection, license page).
+  flutter_localizations:
     sdk: flutter
   # Fork of the unmaintained `onnxruntime` plugin (same Dart API). On Android it
   # pulls the official com.microsoft.onnxruntime:onnxruntime-android:1.23.2 AAR.
@@ -29,6 +32,9 @@ dependencies:
   url_launcher: ^6.3.0
   intl: ^0.19.0
   cupertino_icons: ^1.0.8
+  # 11.x: 12.x pulls androidx.core 1.16, which needs AGP 8.6+ (project is on 8.3.2).
+  share_plus: ^11.1.0
+  animations: ^2.1.0
 
 dev_dependencies:
   flutter_test:
@@ -41,3 +47,36 @@ flutter:
   assets:
     # Only the official model is bundled; any other .onnx left in assets/models is ignored.
     - assets/models/decafia_grouped_v1_best.onnx
+    - assets/images/guide/
+    - assets/fonts/licenses/
+
+  # Same families as the landing page (decafia-landing). All SIL OFL 1.1;
+  # see assets/fonts/README.md for sources and the static instances made.
+  fonts:
+    - family: Archivo
+      fonts:
+        - asset: assets/fonts/Archivo-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Archivo-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Archivo-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Archivo-Bold.ttf
+          weight: 700
+    - family: ArchivoDisplay
+      fonts:
+        - asset: assets/fonts/ArchivoDisplay-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/ArchivoDisplay-ExtraBold.ttf
+          weight: 800
+    - family: IBMPlexMono
+      fonts:
+        - asset: assets/fonts/IBMPlexMono-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/IBMPlexMono-Medium.ttf
+          weight: 500
+    - family: SourceSerif4
+      fonts:
+        - asset: assets/fonts/SourceSerif4-Italic.ttf
+          style: italic
+          weight: 400

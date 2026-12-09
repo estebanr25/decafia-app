@@ -1,154 +1,121 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
+import '../content/leaf_classes.dart';
+import '../copy/strings.dart';
 import '../models/diagnosis.dart';
 import '../services/photo_store.dart';
-import '../utils/disease_data.dart';
+import '../theme/app_theme.dart';
+import '../theme/tokens.dart';
+import 'common.dart';
 import 'legacy_badge.dart';
 
+/// One saved analysis in a list: thumbnail, classes found, counts and time.
 class DiagnosisCard extends StatelessWidget {
+  const DiagnosisCard({super.key, required this.diagnosis, this.onTap, this.showDate = false});
+
   final Diagnosis diagnosis;
   final VoidCallback? onTap;
-  final VoidCallback? onDelete;
 
-  const DiagnosisCard({
-    super.key,
-    required this.diagnosis,
-    this.onTap,
-    this.onDelete,
-  });
+  /// Show the date as well as the time (lists not grouped by day).
+  final bool showDate;
 
   @override
   Widget build(BuildContext context) {
-    final key = diagnosis.displayKey;
-    final info = kDiseaseInfo[key];
-    final color = diseaseColor(key);
-    final name = info?['nameEs'] ?? key;
-    final severity = info?['severity'] ?? 'unknown';
-    final showConfidence = !diagnosis.isNoDetection;
-    final photo = PhotoStore.instance.fileFor(diagnosis.imagePath);
-    final count = diagnosis.isLegacy ? null : diagnosis.detections.length;
+    final d = diagnosis;
+    final tt = Theme.of(context).textTheme;
+    final photo = PhotoStore.instance.fileFor(d.imagePath);
+    final best = d.maxConfByClass;
+    final counts = d.countsByClass;
+    final keys = best.keys.toList()..sort((a, b) => best[b]!.compareTo(best[a]!));
+    final title = d.isNoDetection ? S.noneName : keys.map(className).join(' · ');
+    final detail =
+        d.isNoDetection
+            ? null
+            : d.isLegacy
+            ? '${S.confLabel} ${fmtConf(d.confidence)}'
+            : keys.map((k) => '${S.count(counts[k] ?? 0)} · ${fmtConf(best[k]!)}').join('   ');
+    final time = DateFormat(showDate ? 'dd/MM · HH:mm' : 'HH:mm').format(d.timestamp);
 
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      clipBehavior: Clip.antiAlias,
+    return Material(
+      color: Tokens.white,
       child: InkWell(
         onTap: onTap,
-        child: Row(
-          children: [
-            // Thumbnail
-            SizedBox(
-              width: 80,
-              height: 80,
-              child: photo.existsSync()
-                  ? Image.file(photo, fit: BoxFit.cover, cacheWidth: 240)
-                  : Container(
-                      color: color.withAlpha(30),
-                      child: Icon(diseaseIcon(key), color: color, size: 36),
-                    ),
-            ),
-            // Info
-            Expanded(
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Tokens.s4, vertical: Tokens.s3),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(Tokens.radius),
+                child: SizedBox.square(
+                  dimension: 64,
+                  child:
+                      photo.existsSync()
+                          ? Image.file(photo, fit: BoxFit.cover, cacheWidth: 192, excludeFromSemantics: true)
+                          : const ColoredBox(
+                            color: Tokens.paper2,
+                            child: Icon(Icons.image_not_supported_outlined, color: Tokens.ink2),
+                          ),
+                ),
+              ),
+              const SizedBox(width: Tokens.s3),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
+                        if (d.isNoDetection)
+                          const SizedBox.shrink()
+                        else
+                          for (final k in keys) ...[ClassSwatch(k), const SizedBox(width: 4)],
+                        if (!d.isNoDetection) const SizedBox(width: 2),
                         Expanded(
-                          child: Text(
-                            name,
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: color,
-                              fontSize: 15,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: severityColor(severity).withAlpha(30),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            severityLabel(severity),
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: severityColor(severity),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
+                          child: Text(title, style: tt.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
                         ),
                       ],
                     ),
-                    if (showConfidence) ...[
-                      const SizedBox(height: 4),
-                      LinearProgressIndicator(
-                        value: diagnosis.confidence,
-                        backgroundColor: color.withAlpha(30),
-                        valueColor: AlwaysStoppedAnimation<Color>(color),
-                        minHeight: 4,
-                        borderRadius: BorderRadius.circular(2),
+                    if (detail != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        detail,
+                        style: monoStyle(12, color: Tokens.ink2),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        if (showConfidence)
-                          Text(
-                            count == null
-                                ? 'confianza ${diagnosis.confidence.toStringAsFixed(2)}'
-                                : '$count ${count == 1 ? 'detección' : 'detecciones'} · '
-                                    'máx. ${diagnosis.confidence.toStringAsFixed(2)}',
-                            style: TextStyle(
-                                fontSize: 12, color: Colors.grey.shade700),
-                          ),
-                        if (diagnosis.isLegacy) ...[
-                          const SizedBox(width: 6),
-                          const LegacyBadge(),
-                        ],
-                        const Spacer(),
-                        Text(
-                          DateFormat('dd/MM/yyyy HH:mm')
-                              .format(diagnosis.timestamp),
-                          style: TextStyle(
-                              fontSize: 11, color: Colors.grey.shade500),
-                        ),
-                      ],
-                    ),
-                    if (diagnosis.latitude != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Row(
-                          children: [
-                            Icon(Icons.location_on,
-                                size: 11, color: Colors.grey.shade500),
-                            const SizedBox(width: 2),
-                            Text(
-                              '${diagnosis.latitude!.toStringAsFixed(4)}, '
-                              '${diagnosis.longitude!.toStringAsFixed(4)}',
-                              style: TextStyle(
-                                  fontSize: 10, color: Colors.grey.shade500),
-                            ),
-                          ],
-                        ),
+                    if (d.notes.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        d.notes,
+                        style: tt.bodySmall?.copyWith(color: Tokens.ink2),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
+                    ],
                   ],
                 ),
               ),
-            ),
-            if (onDelete != null)
-              IconButton(
-                icon: const Icon(Icons.delete_outline, color: Colors.red),
-                onPressed: onDelete,
-                tooltip: 'Eliminar',
+              const SizedBox(width: Tokens.s2),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(time, style: monoStyle(12, color: Tokens.ink2)),
+                  if (d.isLegacy) ...[const SizedBox(height: 4), const LegacyBadge()],
+                  if (!d.hasLocation)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Icon(
+                        Icons.location_off_outlined,
+                        size: 16,
+                        color: Tokens.ink2,
+                        semanticLabel: S.locNoneTitle,
+                      ),
+                    ),
+                ],
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );

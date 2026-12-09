@@ -55,17 +55,19 @@ void main() {
     await tester.pump();
     expect(find.text('2 detecciones'), findsOneWidget);
     expect(find.text('1 detección'), findsOneWidget);
-    expect(find.text('0.87'), findsOneWidget);
+    expect(find.text('0,87'), findsOneWidget);
     expect(find.text('Deshacer'), findsOneWidget);
     expect(find.textContaining('Guardar diagnóstico'), findsNothing);
     expect(find.textContaining('Probabilidad'), findsNothing);
-    expect(find.text('La foto ya no está disponible'), findsOneWidget);
+    expect(find.text('La foto ya no está disponible.'), findsOneWidget);
+    expect(find.text('Herramienta de apoyo. No reemplaza la revisión de un técnico.'), findsOneWidget);
   });
 
   testWidgets('no detections is a first-class result', (tester) async {
     await tester.pumpWidget(host(v2(const [])));
     expect(find.text('Sin detecciones'), findsOneWidget);
     expect(find.textContaining('Planta sana'), findsNothing);
+    expect(find.textContaining('no confirma que la planta esté sana'), findsOneWidget);
     expect(find.text('Deshacer'), findsNothing);
   });
 
@@ -82,7 +84,7 @@ void main() {
     expect(find.text('modelo anterior'), findsOneWidget);
     expect(find.text('Sin detecciones'), findsOneWidget);
     expect(find.textContaining(RegExp(r'^\d+ detecci')), findsNothing);
-    await tester.scrollUntilVisible(find.text('Ubicación no real'), 200);
+    await tester.scrollUntilVisible(find.text('Ubicación no real'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Ubicación no real'), findsOneWidget);
   });
 }
