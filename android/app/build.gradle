@@ -5,9 +5,18 @@ plugins {
     id "dev.flutter.flutter-gradle-plugin"
 }
 
+// Release signing: android/key.properties (gitignored) points to a keystore
+// kept outside the repo. Without it, release builds fall back to debug keys
+// so `flutter run --release` still works; never ship those.
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withReader("UTF-8") { keystoreProperties.load(it) }
+}
+
 android {
     namespace = "com.decafia.decafia_app"
-    // onnxruntime_v2 compiles against API 36; targetSdk stays at the Flutter default.
+    // onnxruntime_v2 compiles against API 36.
     compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
@@ -21,22 +30,43 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // Final value to confirm before the first Play upload: it can never change after.
         applicationId = "com.decafia.decafia_app"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         // ONNX Runtime 1.23.2 (onnxruntime-android AAR) requires API 24 / Android 7.0.
         minSdk = 24
-        targetSdk = flutter.targetSdkVersion
+        // Google Play: new apps and updates must target API 36 since 2026-08-31.
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        release {
+            if (keystorePropertiesFile.exists()) {
+                keyAlias = keystoreProperties["keyAlias"]
+                keyPassword = keystoreProperties["keyPassword"]
+                storeFile = keystoreProperties["storeFile"] ? file(keystoreProperties["storeFile"]) : null
+                storePassword = keystoreProperties["storePassword"]
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.debug
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.release
+            } else {
+                logger.warn("key.properties not found: release build signed with DEBUG keys (not for distribution)")
+                signingConfig = signingConfigs.debug
+            }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // The app calls ONNX Runtime through its C API (dart:ffi); the Java
+            // JNI binding shipped in the AAR is never loaded.
+            excludes += ["**/libonnxruntime4j_jni.so"]
         }
     }
 }

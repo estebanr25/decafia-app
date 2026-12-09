@@ -1,7 +1,7 @@
 name: decafia_app
 description: DECAF IA — Detección de Enfermedades en el Café con Inteligencia Artificial
 publish_to: 'none'
-version: 1.0.0+1
+version: 2.0.0+2
 
 environment:
   sdk: '>=3.7.0 <4.0.0'
@@ -31,7 +31,6 @@ dependencies:
   provider: ^6.1.2
   url_launcher: ^6.3.0
   intl: ^0.19.0
-  cupertino_icons: ^1.0.8
   # 11.x: 12.x pulls androidx.core 1.16, which needs AGP 8.6+ (project is on 8.3.2).
   share_plus: ^11.1.0
   animations: ^2.1.0

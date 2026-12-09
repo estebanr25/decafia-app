@@ -1,0 +1,7 @@
+# Copy to android/key.properties (gitignored) and fill in. Keep the keystore
+# OUTSIDE the repository and back it up. With Play App Signing a lost upload
+# key can be reset through Play Console, but it takes days; avoid it.
+storeFile=C:/Users/<you>/keys/decaf-ia-upload.jks
+storePassword=
+keyAlias=upload
+keyPassword=
