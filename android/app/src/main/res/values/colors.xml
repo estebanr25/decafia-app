@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Landing tokens: paper and ink. -->
+    <color name="ic_launcher_background">#F2F4F1</color>
+    <color name="paper">#F2F4F1</color>
+    <color name="ink">#0E1A14</color>
+</resources>

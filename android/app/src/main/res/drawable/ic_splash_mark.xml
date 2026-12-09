@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Splash mark for Android < 12 (same drawing as the launcher foreground). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <path
+        android:strokeColor="#0E1A14"
+        android:strokeWidth="2.2"
+        android:pathData="M4,10V4h6M22,4h6v6M28,22v6h-6M10,28H4v-6" />
+    <path
+        android:fillColor="#1B3F75"
+        android:pathData="M9.5,22.5C9.5,14 15,8.6 23,9c0.4,8 -5,13.6 -13.5,13.5z" />
+    <path
+        android:strokeColor="#F2F4F1"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:pathData="M9.5,22.5L19.5,12.5" />
+</vector>

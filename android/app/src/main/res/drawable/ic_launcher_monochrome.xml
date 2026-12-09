@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon layer (Android 13+): one colour, the vein cut out with evenOdd. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:translateX="26" android:translateY="26" android:scaleX="1.75" android:scaleY="1.75">
+        <path
+            android:strokeColor="#FF000000"
+            android:strokeWidth="2.2"
+            android:pathData="M4,10V4h6M22,4h6v6M28,22v6h-6M10,28H4v-6" />
+        <path
+            android:fillColor="#FF000000"
+            android:fillType="evenOdd"
+            android:pathData="M9.5,22.5C9.5,14 15,8.6 23,9c0.4,8 -5,13.6 -13.5,13.5z M10.8,22.19 L19.99,13 L19,12.01 L9.81,21.2z" />
+    </group>
+</vector>
