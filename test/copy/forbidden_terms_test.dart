@@ -33,6 +33,8 @@ void main() {
     ...Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart')),
     File('android/app/src/main/AndroidManifest.xml'),
     File('pubspec.yaml'),
+    File('README.md'),
+    File('CHANGELOG.md'),
   ];
 
   test('app sources exist', () => expect(files.length, greaterThan(10)));
