@@ -218,7 +218,7 @@ abstract final class S {
       'Mendeley Data, doi:10.17632/vfxf4trtcg.5 (CC BY 4.0).';
   static const aboutLicensesTitle = 'Licencias';
   static const aboutLicenses =
-      'Pesos del modelo: AGPL-3.0 · Datos: CC BY 4.0 · Código de la app: ver repositorio · '
+      'Pesos del modelo: AGPL-3.0 · Datos: CC BY 4.0 · Código de la app: AGPL-3.0 · '
       'Fuentes tipográficas: SIL Open Font License 1.1';
   static const aboutPrivacyTitle = 'Privacidad';
   static const aboutPrivacy =

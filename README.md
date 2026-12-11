@@ -103,6 +103,6 @@ Location is requested once, after an in-app explanation, and is optional.
 - Sources cited in the app: Gaitán et al. (2013), Benavides et al. (2013) and
   Constantino et al. (2013), *Manual del cafetero colombiano*, t. 2, Cenicafé.
 - Model weights: AGPL-3.0. Dataset: CC BY 4.0. Fonts: SIL OFL 1.1.
-- App source code licence: **to be decided** before the first public release.
+- App source code licence: **AGPL-3.0**.
 
 Developed by Luis Esteban Rosas Ruiz.
