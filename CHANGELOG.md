@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0+2 — unreleased
+## 2.0.0+2 — 2026-12-11
 
 Complete redesign on branch `redesign/v2`.
 
